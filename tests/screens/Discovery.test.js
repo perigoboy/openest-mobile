@@ -305,6 +305,74 @@ describe('Discovery — redesign liquid glass', () => {
     expect(screen.getByText('Você viu todo mundo')).toBeTruthy();
   });
 
+  it('★ durante a saída do ♥ não perde a curtida nem pula dois perfis', async () => {
+    await renderDiscovery();
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('btn-like'));
+      fireEvent.press(screen.getByTestId('btn-superlike'));
+    });
+    await finishSwipe();
+    expect(likeProfile).toHaveBeenCalledWith(MOCK_PROFILES[0].id);
+    expect(screen.getByTestId('discovery-name').props.children.join('')).toContain(MOCK_PROFILES[1].name);
+  });
+
+  it('★ durante a saída por arraste também espera a saída terminar', async () => {
+    await renderDiscovery();
+    // O cartão avisa o início da saída (arraste ou botão) antes de animar.
+    await act(async () => {
+      topCardProps().onSwipeStart?.('pass');
+      fireEvent.press(screen.getByTestId('btn-superlike'));
+    });
+    expect(screen.getByTestId('discovery-name').props.children.join('')).toContain(MOCK_PROFILES[0].name);
+  });
+
+  it('onSwipe atrasado de um cartão que já não é o atual não age sobre o perfil errado', async () => {
+    await renderDiscovery();
+    const propsA = topCardProps();
+    // O perfil A some (ex.: bloqueado) e B vira o atual...
+    await act(async () => {
+      propsA.onSwipe('pass', propsA.profile);
+    });
+    const propsB = topCardProps();
+    expect(propsB.profile.id).toBe(MOCK_PROFILES[1].id);
+    // ...e um aviso atrasado do cartão A não pode curtir B.
+    await act(async () => {
+      propsA.onSwipe('like', propsA.profile);
+    });
+    expect(likeProfile).not.toHaveBeenCalledWith(MOCK_PROFILES[1].id);
+    expect(screen.getByTestId('discovery-name').props.children.join('')).toContain(MOCK_PROFILES[1].name);
+  });
+
+  it('perfil excluído (404) não mostra erro: só segue', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    likeProfile.mockRejectedValueOnce({ response: { status: 404, data: { message: 'Usuário não encontrado.' } } });
+    await renderDiscovery();
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('btn-like'));
+    });
+    await finishSwipe();
+    expect(Alert.alert).not.toHaveBeenCalledWith('Não foi possível curtir', expect.anything());
+    expect(screen.getByTestId('discovery-name').props.children.join('')).toContain(MOCK_PROFILES[1].name);
+    warn.mockRestore();
+  });
+
+  it('match que chega depois abre o modal com o perfil curtido, não com o atual', async () => {
+    let resolver;
+    likeProfile.mockImplementationOnce(() => new Promise((resolve) => { resolver = resolve; }));
+    await renderDiscovery();
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('btn-like'));
+    });
+    await finishSwipe();
+    fireEvent.press(screen.getByTestId('btn-pass'));
+    await finishSwipe();
+    expect(screen.getByTestId('discovery-name').props.children.join('')).toContain(MOCK_PROFILES[2].name);
+
+    await act(async () => resolver(true));
+    expect(screen.getByText("It's a Match!")).toBeTruthy();
+    expect(screen.getByText(new RegExp(MOCK_PROFILES[0].name))).toBeTruthy();
+  });
+
   it('calcula a distância real (Haversine) quando há coordenadas (T028)', () => {
     // Perfis com lat/long (formato previsto para o backend do Discovery Engine).
     const nearby = { name: 'Perto', age: 26, latitude: -3.7172, longitude: -38.5005, kind: 'single' };

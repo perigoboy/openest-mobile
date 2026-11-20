@@ -218,9 +218,10 @@ export default function Discovery({ navigation }) {
       const isMatch = await likeProfile(target.id);
       if (isMatch) setMatchProfile(target);
     } catch (error) {
-      // "Você já curtiu este perfil." → já processado: segue sem alarde
-      // (console.error abriria a tela vermelha do LogBox no Expo).
-      if (isAlreadyProcessedError(error)) return;
+      // "Você já curtiu este perfil." → já processado; 404 → o perfil foi
+      // excluído. Nos dois casos só segue (console.error abriria a tela
+      // vermelha do LogBox no Expo).
+      if (isAlreadyProcessedError(error) || error?.response?.status === 404) return;
       console.warn("Erro ao registrar curtida:", error?.response?.status, error?.response?.data || error?.message);
       Alert.alert("Não foi possível curtir", "Tente novamente em instantes.");
     } finally {
@@ -235,7 +236,7 @@ export default function Discovery({ navigation }) {
     try {
       await passProfile(target.id);
     } catch (error) {
-      if (!isAlreadyProcessedError(error)) {
+      if (!isAlreadyProcessedError(error) && error?.response?.status !== 404) {
         console.warn("Erro ao passar perfil:", error?.response?.status, error?.response?.data || error?.message);
       }
     } finally {
@@ -245,10 +246,14 @@ export default function Discovery({ navigation }) {
 
   // Chamado quando o cartão JÁ saiu da tela (gesto ou botões): avança o
   // baralho na hora e registra a interação em seguida.
-  function handleCardSwipe(direction) {
-    const target = profileRef.current;
+  function handleCardSwipe(direction, swipedProfile) {
+    const current = profileRef.current;
+    const target = swipedProfile || current;
+    // Aviso atrasado de um cartão que já não é o atual (ex.: o perfil foi
+    // bloqueado no meio): ignora, para nunca curtir/passar o perfil errado.
+    if (!target || !current || target.id !== current.id) return;
     isSwipingRef.current = false;
-    if (!target || processedIds.current.has(target.id)) return;
+    if (processedIds.current.has(target.id)) return;
     processedIds.current.add(target.id);
     next();
     if (direction === "like") registerLike(target);
@@ -401,6 +406,9 @@ export default function Discovery({ navigation }) {
                 ref={cardRef}
                 profile={profile}
                 onSwipe={handleCardSwipe}
+                onSwipeStart={() => {
+                  isSwipingRef.current = true;
+                }}
                 onReportPress={() => openReportModal(profile)}
                 onBlockPress={() => handleBlockUser(profile)}
               />
@@ -450,6 +458,9 @@ export default function Discovery({ navigation }) {
             testID="btn-superlike"
             style={[styles.actionButton, styles.actionSmall]}
             onPress={() => {
+              // Durante a saída de um cartão (♥/✕ ou arraste), trocar de
+              // perfil desmontaria o cartão e perderia a curtida/o passe.
+              if (isSwipingRef.current || !profile) return;
               tapLight();
               next();
             }}

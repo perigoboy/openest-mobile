@@ -207,7 +207,7 @@ describe("DiscoveryCard — arraste com o dedo (PanResponder)", () => {
     expect(onSwipe).not.toHaveBeenCalled();
     act(() => jest.advanceTimersByTime(SWIPE_EXIT_DURATION_MS + 50));
     expect(onSwipe).toHaveBeenCalledTimes(1);
-    expect(onSwipe).toHaveBeenCalledWith("like");
+    expect(onSwipe).toHaveBeenCalledWith("like", expect.objectContaining({ id: PROFILE.id }));
   });
 
   it("arrastar além de 110 px para a esquerda passa", () => {
@@ -217,7 +217,7 @@ describe("DiscoveryCard — arraste com o dedo (PanResponder)", () => {
     dedo.arrastar(lento(-160));
     dedo.soltar();
     act(() => jest.advanceTimersByTime(SWIPE_EXIT_DURATION_MS + 50));
-    expect(onSwipe).toHaveBeenCalledWith("pass");
+    expect(onSwipe).toHaveBeenCalledWith("pass", expect.objectContaining({ id: PROFILE.id }));
   });
 
   it("arraste curto volta ao centro e o cartão continua arrastável", () => {
@@ -233,7 +233,7 @@ describe("DiscoveryCard — arraste com o dedo (PanResponder)", () => {
     dedo2.arrastar(lento(-200));
     dedo2.soltar();
     act(() => jest.advanceTimersByTime(SWIPE_EXIT_DURATION_MS + 50));
-    expect(onSwipe).toHaveBeenCalledWith("pass");
+    expect(onSwipe).toHaveBeenCalledWith("pass", expect.objectContaining({ id: PROFILE.id }));
   });
 
   it("um novo arraste durante a saída é ignorado", () => {
@@ -245,7 +245,7 @@ describe("DiscoveryCard — arraste com o dedo (PanResponder)", () => {
     expect(criarDedo(card).capturaria(-40, 0)).toBe(false);
     act(() => jest.advanceTimersByTime(SWIPE_EXIT_DURATION_MS + 50));
     expect(onSwipe).toHaveBeenCalledTimes(1);
-    expect(onSwipe).toHaveBeenCalledWith("like");
+    expect(onSwipe).toHaveBeenCalledWith("like", expect.objectContaining({ id: PROFILE.id }));
   });
 });
 
@@ -266,7 +266,7 @@ describe("DiscoveryCard — botões fazem a mesma saída", () => {
     expect(onSwipe).not.toHaveBeenCalled();
     act(() => jest.advanceTimersByTime(SWIPE_EXIT_DURATION_MS + 50));
     expect(onSwipe).toHaveBeenCalledTimes(1);
-    expect(onSwipe).toHaveBeenCalledWith("like");
+    expect(onSwipe).toHaveBeenCalledWith("like", expect.objectContaining({ id: PROFILE.id }));
   });
 
   it("renderiza os selos CURTI e PASSAR", () => {
@@ -275,5 +275,50 @@ describe("DiscoveryCard — botões fazem a mesma saída", () => {
     expect(screen.getByTestId("discovery-stamp-pass")).toBeTruthy();
     expect(screen.getByText("CURTI")).toBeTruthy();
     expect(screen.getByText("PASSAR")).toBeTruthy();
+  });
+});
+
+describe("DiscoveryCard — robustez da saída", () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it("desmontar no meio da saída não chama onSwipe (não age sobre outro perfil)", () => {
+    const onSwipe = jest.fn();
+    const ref = React.createRef();
+    const view = render(<DiscoveryCard ref={ref} profile={PROFILE} onSwipe={onSwipe} />);
+    act(() => ref.current.swipe("like"));
+    view.unmount();
+    act(() => jest.advanceTimersByTime(SWIPE_EXIT_DURATION_MS + 100));
+    expect(onSwipe).not.toHaveBeenCalled();
+  });
+
+  it("avisa o início da saída (onSwipeStart) e entrega o perfil no fim", () => {
+    const onSwipe = jest.fn();
+    const onSwipeStart = jest.fn();
+    const ref = React.createRef();
+    render(<DiscoveryCard ref={ref} profile={PROFILE} onSwipe={onSwipe} onSwipeStart={onSwipeStart} />);
+    act(() => ref.current.swipe("pass"));
+    expect(onSwipeStart).toHaveBeenCalledWith("pass");
+    act(() => jest.advanceTimersByTime(SWIPE_EXIT_DURATION_MS + 50));
+    expect(onSwipe).toHaveBeenCalledWith("pass", expect.objectContaining({ id: PROFILE.id }));
+  });
+
+  it("direção inválida não anima nem trava o cartão", () => {
+    const onSwipe = jest.fn();
+    const ref = React.createRef();
+    render(<DiscoveryCard ref={ref} profile={PROFILE} onSwipe={onSwipe} />);
+    act(() => {
+      expect(ref.current.swipe("superlike")).toBe(false);
+    });
+    act(() => {
+      expect(ref.current.swipe("like")).toBe(true);
+    });
+    act(() => jest.advanceTimersByTime(SWIPE_EXIT_DURATION_MS + 50));
+    expect(onSwipe).toHaveBeenCalledTimes(1);
+  });
+
+  it("perfil sem foto não quebra o cartão", () => {
+    render(<DiscoveryCard profile={{ ...PROFILE, photo: undefined, name: "Sem Foto", age: null }} />);
+    expect(screen.getByTestId("discovery-name").props.children.join("")).toBe("Sem Foto");
   });
 });

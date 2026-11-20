@@ -11,7 +11,9 @@
 //   dx < -110 (ou flick rápido p/ esquerda) → voa para a esquerda → onSwipe("pass")
 //   senão → volta ao centro com spring.
 // Os botões ✕ / ♥ da tela chamam `ref.swipe(direction)`, que faz a MESMA saída.
-// onSwipe só é chamado quando a animação de saída TERMINA, e uma única vez.
+// onSwipeStart(direction) avisa o início da saída; onSwipe(direction, profile)
+// só é chamado quando a animação de saída TERMINA, uma única vez, com o perfil
+// deste cartão.
 //
 // A tela renderiza um cartão por perfil com `key={profile.id}`: cada perfil
 // ganha um cartão novo (posição 0,0), sem herdar o estado do anterior.
@@ -68,7 +70,7 @@ function hasValue(value) {
 }
 
 const DiscoveryCard = forwardRef(function DiscoveryCard(
-  { profile, style, onSwipe, onReportPress, onBlockPress },
+  { profile, style, onSwipe, onSwipeStart, onReportPress, onBlockPress },
   ref
 ) {
   const { colors } = useTheme();
@@ -83,8 +85,12 @@ const DiscoveryCard = forwardRef(function DiscoveryCard(
   // preso em closures antigas.
   const isSwipingRef = useRef(false);
   const onSwipeRef = useRef(onSwipe);
+  const onSwipeStartRef = useRef(onSwipeStart);
+  const profileRef = useRef(profile);
   const widthRef = useRef(windowWidth);
   onSwipeRef.current = onSwipe;
+  onSwipeStartRef.current = onSwipeStart;
+  profileRef.current = profile;
   widthRef.current = windowWidth;
 
   useEffect(() => {
@@ -107,6 +113,10 @@ const DiscoveryCard = forwardRef(function DiscoveryCard(
     if (isSwipingRef.current) return false;
     if (direction !== "like" && direction !== "pass") return false;
     isSwipingRef.current = true;
+    // A tela trava ações que trocariam de perfil (★) até a saída acabar.
+    onSwipeStartRef.current?.(direction);
+    // O perfil DESTE cartão vai junto no fim: a tela nunca age sobre outro.
+    const swiped = profileRef.current;
     const width = widthRef.current;
     const toX = direction === "like" ? width + SWIPE_OFFSCREEN_MARGIN : -width - SWIPE_OFFSCREEN_MARGIN;
     Animated.timing(position.x, {
@@ -114,7 +124,8 @@ const DiscoveryCard = forwardRef(function DiscoveryCard(
       duration: SWIPE_EXIT_DURATION_MS,
       useNativeDriver: true,
     }).start(({ finished }) => {
-      if (finished) onSwipeRef.current?.(direction);
+      // Desmontado no meio (finished = false): não avisa nada.
+      if (finished) onSwipeRef.current?.(direction, swiped);
     });
     return true;
   };
