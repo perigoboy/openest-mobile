@@ -22,3 +22,16 @@ export async function passProfile(profileId) {
   const { data } = await api.post(`/api/passar/${encodeURIComponent(profileId)}`);
   return data;
 }
+
+// A API antiga respondia 400 "Você já curtiu este perfil." ao repetir uma
+// curtida (a atual responde 200 idempotente). Esse caso não é falha: o perfil
+// já foi processado, então a Descoberta só segue para o próximo cartão.
+const ALREADY_PROCESSED = /j[áa]\s+(curtiu|passou|interagiu|registr)/i;
+
+export function isAlreadyProcessedError(error) {
+  const status = error?.response?.status;
+  if (status !== 400 && status !== 409) return false;
+  const body = error?.response?.data;
+  const text = typeof body === "string" ? body : body?.message || body?.error || "";
+  return ALREADY_PROCESSED.test(String(text));
+}

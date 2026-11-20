@@ -7,7 +7,7 @@
 // arraste move/rotaciona o cartão com animação fluida e, ao ultrapassar o
 // threshold (ou com um flick rápido), aciona o MESMO callback de ação dos
 // botões Like/Pass da Discovery via `onSwipe(direction)`.
-import React, { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef } from "react";
 import {
   View,
   Text,
@@ -19,6 +19,7 @@ import {
 } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
+  cancelAnimation,
   interpolate,
   runOnJS,
   useAnimatedStyle,
@@ -47,6 +48,11 @@ export const SWIPE_EXIT_DURATION_MS = 260;
 export const SWIPE_RESET_DELAY_MS = 280;
 // Rotação máxima (graus) — a mesma do web.
 export const SWIPE_MAX_ROTATION = 12;
+// O Pan só assume o toque depois de 8 px de arraste horizontal; um arraste
+// vertical maior que isso antes (rolar / tocar) libera o toque para os filhos.
+export const SWIPE_ACTIVE_OFFSET = 8;
+export const SWIPE_FAIL_OFFSET_Y = 24;
+const SPRING_BACK = { damping: 20, stiffness: 180 };
 
 // T032 — decide se o arraste completa o swipe: "like" (para a direita),
 // "pass" (para a esquerda) ou null (volta ao centro com spring). A velocidade
@@ -74,6 +80,9 @@ const DiscoveryCard = forwardRef(function DiscoveryCard({ profile, style, onSwip
   const translateX = useSharedValue(0);
   const translateY = useSharedValue(0);
   const scale = useSharedValue(0.95);
+  // Posição do cartão quando o dedo pousou (o arraste soma a partir dela).
+  const startX = useSharedValue(0);
+  const startY = useSharedValue(0);
   // true enquanto o cartão sai da tela: ignora novos gestos e toques.
   const exiting = useSharedValue(false);
   const onSwipeRef = useRef(onSwipe);
@@ -94,10 +103,11 @@ const DiscoveryCard = forwardRef(function DiscoveryCard({ profile, style, onSwip
 
   // Avisa a tela só quando o cartão já saiu (timer no JS: chamar runOnJS no
   // callback de fim do withTiming é um bug conhecido do Worklets no Android).
-  function finishExit(direction) {
+  // Estável (só usa refs): o gesto memoizado abaixo pode guardá-la.
+  const finishExit = useCallback((direction) => {
     clearTimeout(exitTimer.current);
     exitTimer.current = setTimeout(() => onSwipeRef.current?.(direction), SWIPE_EXIT_DURATION_MS);
-  }
+  }, []);
 
   function flyOut(direction) {
     if (exiting.value) return;
@@ -113,29 +123,57 @@ const DiscoveryCard = forwardRef(function DiscoveryCard({ profile, style, onSwip
   // T032 — gesto Pan: o arraste segue o dedo (com deslocamento vertical
   // suave); no fim, resolveSwipe decide entre completar (anima o cartão para
   // fora da tela e chama onSwipe na JS thread) ou voltar ao centro com spring.
-  const pan = Gesture.Pan()
-    .onUpdate((e) => {
-      if (exiting.value) return;
-      translateX.value = e.translationX;
-      translateY.value = e.translationY * 0.35;
-    })
-    .onEnd((e) => {
-      if (exiting.value) return;
-      const direction = resolveSwipe(e.translationX, e.velocityX, swipeThreshold);
-      if (!direction) {
-        translateX.value = withSpring(0, { damping: 20, stiffness: 180 });
-        translateY.value = withSpring(0, { damping: 20, stiffness: 180 });
-        return;
-      }
-      exiting.value = true;
-      const offScreen = direction === "like" ? windowWidth * 1.4 : -windowWidth * 1.4;
-      translateX.value = withTiming(offScreen, { duration: SWIPE_EXIT_DURATION_MS });
-      translateY.value = withTiming(translateY.value + 30, { duration: SWIPE_EXIT_DURATION_MS });
-      // Avisa o JS AGORA (nunca no callback de fim do withTiming: bug do
-      // Worklets 0.10.0 no Android/New Architecture, reanimated#9786); o JS
-      // espera a saída terminar antes de chamar onSwipe (finishExit).
-      runOnJS(finishExit)(direction);
-    });
+  //
+  // - Memoizado: antes o gesto era recriado a cada render da tela (ex.: o
+  //   contexto de auth atualizando o avatar). Um re-attach no meio do arraste
+  //   podia perder o onEnd e deixar o cartão parado fora do centro.
+  // - activeOffsetX / failOffsetY: só assume o toque com arraste horizontal
+  //   (> 8 px) dominante; toques curtos seguem para os botões do cartão.
+  // - startX/startY: pegar o cartão enquanto ele volta com spring continua de
+  //   onde ele está (sem "pulo" para o dedo).
+  // - onFinalize: se o gesto for cancelado (sem onEnd), o cartão volta ao centro.
+  const pan = useMemo(
+    () =>
+      Gesture.Pan()
+        .activeOffsetX([-SWIPE_ACTIVE_OFFSET, SWIPE_ACTIVE_OFFSET])
+        .failOffsetY([-SWIPE_FAIL_OFFSET_Y, SWIPE_FAIL_OFFSET_Y])
+        .onStart(() => {
+          cancelAnimation(translateX);
+          cancelAnimation(translateY);
+          startX.value = translateX.value;
+          startY.value = translateY.value;
+        })
+        .onUpdate((e) => {
+          if (exiting.value) return;
+          translateX.value = startX.value + e.translationX;
+          translateY.value = startY.value + e.translationY * 0.35;
+        })
+        .onEnd((e) => {
+          if (exiting.value) return;
+          const direction = resolveSwipe(translateX.value, e.velocityX, swipeThreshold);
+          if (!direction) {
+            translateX.value = withSpring(0, SPRING_BACK);
+            translateY.value = withSpring(0, SPRING_BACK);
+            return;
+          }
+          exiting.value = true;
+          const offScreen = direction === "like" ? windowWidth * 1.4 : -windowWidth * 1.4;
+          translateX.value = withTiming(offScreen, { duration: SWIPE_EXIT_DURATION_MS });
+          translateY.value = withTiming(translateY.value + 30, { duration: SWIPE_EXIT_DURATION_MS });
+          // Avisa o JS AGORA (nunca no callback de fim do withTiming: bug do
+          // Worklets 0.10.0 no Android/New Architecture, reanimated#9786); o JS
+          // espera a saída terminar antes de chamar onSwipe (finishExit).
+          runOnJS(finishExit)(direction);
+        })
+        .onFinalize((_e, success) => {
+          if (success || exiting.value) return;
+          if (translateX.value !== 0 || translateY.value !== 0) {
+            translateX.value = withSpring(0, SPRING_BACK);
+            translateY.value = withSpring(0, SPRING_BACK);
+          }
+        }),
+    [swipeThreshold, windowWidth, finishExit, translateX, translateY, startX, startY, exiting]
+  );
 
   // Rotação proporcional ao arraste (até ±12°) dá o "peso" visual do gesto.
   const animatedStyle = useAnimatedStyle(() => ({

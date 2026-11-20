@@ -1,5 +1,5 @@
 import api from "../../src/services/api";
-import { likeProfile } from "../../src/services/interactions";
+import { isAlreadyProcessedError, likeProfile } from "../../src/services/interactions";
 
 jest.mock("../../src/services/api", () => ({
   post: jest.fn(),
@@ -29,5 +29,21 @@ describe("interactions", () => {
     await expect(likeProfile(42)).rejects.toThrow("não contém o resultado do match");
     await expect(likeProfile(null)).rejects.toThrow("sem identificador");
     expect(api.post).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("isAlreadyProcessedError", () => {
+  const erro = (status, data) => ({ response: { status, data } });
+
+  it("reconhece o 400 de curtida repetida", () => {
+    expect(isAlreadyProcessedError(erro(400, { message: "Você já curtiu este perfil." }))).toBe(true);
+    expect(isAlreadyProcessedError(erro(409, { error: "Perfil já passou" }))).toBe(true);
+  });
+
+  it("não engole outros erros", () => {
+    expect(isAlreadyProcessedError(erro(400, { message: "Você não pode curtir a si mesmo." }))).toBe(false);
+    expect(isAlreadyProcessedError(erro(500, { message: "Você já curtiu este perfil." }))).toBe(false);
+    expect(isAlreadyProcessedError(new Error("Network Error"))).toBe(false);
+    expect(isAlreadyProcessedError(undefined)).toBe(false);
   });
 });

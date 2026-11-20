@@ -36,7 +36,9 @@ jest.mock("../../../src/services/discovery", () => ({
   avatarFallback: jest.fn(() => "fallback.png"),
 }));
 jest.mock("../../../src/services/interactions", () => ({
+  ...jest.requireActual("../../../src/services/interactions"),
   likeProfile: jest.fn(),
+  passProfile: jest.fn().mockResolvedValue({}),
 }));
 jest.mock("../../../src/services/moderation", () => ({
   submitReport: jest.fn(),

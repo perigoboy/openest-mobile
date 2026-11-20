@@ -6,7 +6,15 @@ import React from "react";
 import { Dimensions } from "react-native";
 import { act, render, screen } from "@testing-library/react-native";
 import { LinearGradient } from "expo-linear-gradient";
-import DiscoveryCard, { CARD_SCREEN_RATIO, resolveSwipe, SWIPE_EXIT_DURATION_MS, SWIPE_VELOCITY_THRESHOLD } from "../../src/components/DiscoveryCard";
+import DiscoveryCard, {
+  CARD_SCREEN_RATIO,
+  resolveSwipe,
+  SWIPE_ACTIVE_OFFSET,
+  SWIPE_EXIT_DURATION_MS,
+  SWIPE_FAIL_OFFSET_Y,
+  SWIPE_VELOCITY_THRESHOLD,
+} from "../../src/components/DiscoveryCard";
+import { __getLastGesture } from "react-native-gesture-handler";
 
 // Módulos nativos que não rodam no Jest (mesmos mocks dos testes das telas).
 jest.mock("expo-linear-gradient", () => {
@@ -150,5 +158,91 @@ describe("DiscoveryCard — botões animam a saída (paridade com o web)", () =>
     render(<DiscoveryCard profile={PROFILE} onSwipe={jest.fn()} />);
     expect(screen.getByText("CURTI")).toBeTruthy();
     expect(screen.getByText("PASSAR")).toBeTruthy();
+  });
+});
+
+describe("DiscoveryCard — arraste com o dedo (gesto Pan)", () => {
+  const largura = () => Dimensions.get("window").width;
+
+  function arrastar(gesture, translationX, velocityX = 0) {
+    act(() => {
+      gesture.handlers.onStart({});
+      gesture.handlers.onUpdate({ translationX, translationY: 0 });
+      gesture.handlers.onEnd({ translationX, velocityX });
+      gesture.handlers.onFinalize({}, true);
+    });
+  }
+
+  afterEach(() => jest.useRealTimers());
+
+  it("só assume arraste horizontal dominante (não rouba toques dos botões do cartão)", () => {
+    render(<DiscoveryCard profile={PROFILE} onSwipe={jest.fn()} />);
+    const { config } = __getLastGesture();
+    expect(config.activeOffsetX).toEqual([-SWIPE_ACTIVE_OFFSET, SWIPE_ACTIVE_OFFSET]);
+    expect(config.failOffsetY).toEqual([-SWIPE_FAIL_OFFSET_Y, SWIPE_FAIL_OFFSET_Y]);
+  });
+
+  it("o gesto é o mesmo entre renders (não é re-anexado no meio do arraste)", () => {
+    const { rerender } = render(<DiscoveryCard profile={PROFILE} onSwipe={jest.fn()} />);
+    const primeiro = __getLastGesture();
+    rerender(<DiscoveryCard profile={PROFILE} onSwipe={jest.fn()} />);
+    expect(__getLastGesture()).toBe(primeiro);
+  });
+
+  it("arrastar além do limite para a direita curte, depois da saída e uma vez só", () => {
+    jest.useFakeTimers();
+    const onSwipe = jest.fn();
+    render(<DiscoveryCard profile={PROFILE} onSwipe={onSwipe} />);
+    const gesture = __getLastGesture();
+
+    arrastar(gesture, largura() * 0.5);
+    arrastar(gesture, largura() * 0.5); // novo arraste durante a saída é ignorado
+    expect(onSwipe).not.toHaveBeenCalled();
+    act(() => jest.advanceTimersByTime(SWIPE_EXIT_DURATION_MS));
+    expect(onSwipe).toHaveBeenCalledTimes(1);
+    expect(onSwipe).toHaveBeenCalledWith("like");
+  });
+
+  it("arrastar para a esquerda passa", () => {
+    jest.useFakeTimers();
+    const onSwipe = jest.fn();
+    render(<DiscoveryCard profile={PROFILE} onSwipe={onSwipe} />);
+    arrastar(__getLastGesture(), -largura() * 0.5);
+    act(() => jest.advanceTimersByTime(SWIPE_EXIT_DURATION_MS));
+    expect(onSwipe).toHaveBeenCalledWith("pass");
+  });
+
+  it("arraste curto volta ao centro sem acionar nada e o cartão continua arrastável", () => {
+    jest.useFakeTimers();
+    const onSwipe = jest.fn();
+    render(<DiscoveryCard profile={PROFILE} onSwipe={onSwipe} />);
+    const gesture = __getLastGesture();
+
+    arrastar(gesture, 20);
+    act(() => jest.advanceTimersByTime(1000));
+    expect(onSwipe).not.toHaveBeenCalled();
+
+    // Não ficou travado: o próximo arraste completo funciona.
+    arrastar(gesture, largura() * 0.5);
+    act(() => jest.advanceTimersByTime(SWIPE_EXIT_DURATION_MS));
+    expect(onSwipe).toHaveBeenCalledWith("like");
+  });
+
+  it("gesto cancelado (sem onEnd) não deixa o cartão preso nem dispara swipe", () => {
+    jest.useFakeTimers();
+    const onSwipe = jest.fn();
+    render(<DiscoveryCard profile={PROFILE} onSwipe={onSwipe} />);
+    const gesture = __getLastGesture();
+    act(() => {
+      gesture.handlers.onStart({});
+      gesture.handlers.onUpdate({ translationX: 60, translationY: 10 });
+      gesture.handlers.onFinalize({}, false);
+    });
+    act(() => jest.advanceTimersByTime(1000));
+    expect(onSwipe).not.toHaveBeenCalled();
+
+    arrastar(gesture, -largura() * 0.5);
+    act(() => jest.advanceTimersByTime(SWIPE_EXIT_DURATION_MS));
+    expect(onSwipe).toHaveBeenCalledWith("pass");
   });
 });

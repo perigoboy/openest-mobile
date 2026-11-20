@@ -22,7 +22,7 @@ import { Avatar, DiscoveryCard, Loader } from "../../components";
 import { useAuth } from "../../contexts/AuthContext";
 import { DEFAULT_PREFERENCES, loadPreferences } from "../../services/searchPreferences";
 import { avatarFallback, fetchCompatibleProfiles } from "../../services/discovery";
-import { likeProfile, passProfile } from "../../services/interactions";
+import { isAlreadyProcessedError, likeProfile, passProfile } from "../../services/interactions";
 import { CARD_SCREEN_RATIO } from "../../components/DiscoveryCard";
 import { distanceKm } from "../../services/userLocation";
 import { fetchMyProfile } from "../../services/profile";
@@ -83,9 +83,15 @@ export default function Discovery({ navigation }) {
   // filtros de idade/status/interesses e exclui perfis já interagidos.
   const [deck, setDeck] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [liking, setLiking] = useState(false);
   const [matchProfile, setMatchProfile] = useState(null);
-  const isLiking = useRef(false);
+  // Trava contra duplo disparo: true do toque em ♥/X até o cartão sair e o
+  // baralho avançar (o gesto tem a própria trava no cartão).
+  const isSwipingRef = useRef(false);
+  // Perfis já curtidos/passados nesta sessão: nunca voltam ao baralho, nem se
+  // a lista for recarregada antes de a API registrar a interação.
+  const processedIds = useRef(new Set());
+  // Requisições em andamento por perfil (evita curtir o mesmo perfil 2x).
+  const pendingIds = useRef(new Set());
   // Cartão atual: os botões ♥ / X disparam a mesma saída animada do gesto.
   const cardRef = useRef(null);
   const { height: windowHeight } = useWindowDimensions();
@@ -101,13 +107,24 @@ export default function Discovery({ navigation }) {
   );
   const profile = visibleDeck[index] || null;
   const nextProfile = visibleDeck[index + 1] || null;
+  // Sempre o perfil do render mais recente (callbacks do cartão/timers).
+  const profileRef = useRef(profile);
+  profileRef.current = profile;
+  // Cartão novo na tela → libera os botões de novo.
+  useEffect(() => {
+    isSwipingRef.current = false;
+  }, [profile?.id]);
 
   // Busca os perfis compatíveis na API e reseta o baralho para o 1º card.
   const loadProfiles = useCallback(async (currentPrefs) => {
     setLoading(true);
     try {
       const { profiles } = await fetchCompatibleProfiles(currentPrefs);
-      setDeck(profiles.filter((item) => !hiddenProfileIds.current.has(item.id)));
+      setDeck(
+        profiles.filter(
+          (item) => !hiddenProfileIds.current.has(item.id) && !processedIds.current.has(item.id)
+        )
+      );
       setIndex(0);
     } catch (error) {
       console.error("Erro ao buscar perfis compatíveis:", error?.response?.status, error?.response?.data || error?.message);
@@ -181,54 +198,65 @@ export default function Discovery({ navigation }) {
     setIndex((i) => i + 1);
   }
 
-  const handleLike = useCallback(async () => {
-    if (!profile || isLiking.current) return;
-
-    isLiking.current = true;
-    setLiking(true);
+  // Curtida em segundo plano: o cartão já saiu e o próximo já está na tela
+  // (antes o baralho esperava a resposta da API, e o cartão ficava "preso"
+  // fora da tela durante a requisição). O match abre o modal quando chegar.
+  async function registerLike(target) {
+    if (pendingIds.current.has(target.id)) return;
+    pendingIds.current.add(target.id);
     try {
-      const isMatch = await likeProfile(profile.id);
-      if (isMatch) {
-        setMatchProfile(profile);
-      } else {
-        next();
-      }
+      const isMatch = await likeProfile(target.id);
+      if (isMatch) setMatchProfile(target);
     } catch (error) {
-      console.error("Erro ao registrar curtida:", error?.response?.status, error?.response?.data || error?.message);
+      // "Você já curtiu este perfil." → já processado: segue sem alarde
+      // (console.error abriria a tela vermelha do LogBox no Expo).
+      if (isAlreadyProcessedError(error)) return;
+      console.warn("Erro ao registrar curtida:", error?.response?.status, error?.response?.data || error?.message);
       Alert.alert("Não foi possível curtir", "Tente novamente em instantes.");
-      next();
     } finally {
-      isLiking.current = false;
-      setLiking(false);
+      pendingIds.current.delete(target.id);
     }
-  }, [profile]);
+  }
 
-  // Chamado quando o cartão JÁ saiu da tela (gesto ou botões).
+  // Passar fica registrado na API (como no web) e o perfil não volta.
+  async function registerPass(target) {
+    if (pendingIds.current.has(target.id)) return;
+    pendingIds.current.add(target.id);
+    try {
+      await passProfile(target.id);
+    } catch (error) {
+      if (!isAlreadyProcessedError(error)) {
+        console.warn("Erro ao passar perfil:", error?.response?.status, error?.response?.data || error?.message);
+      }
+    } finally {
+      pendingIds.current.delete(target.id);
+    }
+  }
+
+  // Chamado quando o cartão JÁ saiu da tela (gesto ou botões): avança o
+  // baralho na hora e registra a interação em seguida.
   function handleCardSwipe(direction) {
-    if (isLiking.current) return;
-    if (direction === "like") {
-      return handleLike();
-    }
-    // Passar fica registrado na API (como no web) e o perfil não volta.
-    if (profile && typeof passProfile === "function") {
-      Promise.resolve(passProfile(profile.id)).catch((error) =>
-        console.error("Erro ao passar perfil:", error?.response?.status, error?.response?.data || error?.message)
-      );
-    }
+    const target = profileRef.current;
+    isSwipingRef.current = false;
+    if (!target || processedIds.current.has(target.id)) return;
+    processedIds.current.add(target.id);
     next();
+    if (direction === "like") registerLike(target);
+    else registerPass(target);
   }
 
   // Botões: animam o cartão para o lado antes de trocar de perfil. Sem o
   // cartão montado (ex.: carregando), cai direto na ação.
   function swipeWithButton(direction) {
-    if (isLiking.current || !profile) return;
+    if (isSwipingRef.current || !profile) return;
+    isSwipingRef.current = true;
     if (cardRef.current?.swipe) cardRef.current.swipe(direction);
     else handleCardSwipe(direction);
   }
 
+  // O baralho já avançou quando o match chega: fechar só esconde o modal.
   function dismissMatch() {
     setMatchProfile(null);
-    next();
   }
 
   function openMatchChat() {
@@ -389,7 +417,7 @@ export default function Discovery({ navigation }) {
                   <Text style={styles.restartText}>Ajustar filtros</Text>
                 </TouchableOpacity>
               ) : (
-                <TouchableOpacity accessibilityRole="button" testID="btn-restart" style={styles.restart} onPress={() => setIndex(0)}>
+                <TouchableOpacity accessibilityRole="button" testID="btn-restart" style={styles.restart} onPress={() => loadProfiles(prefs)}>
                   <Text style={styles.restartText}>Ver de novo</Text>
                 </TouchableOpacity>
               )}
@@ -406,7 +434,6 @@ export default function Discovery({ navigation }) {
               tapLight();
               swipeWithButton("pass");
             }}
-            disabled={liking}
             activeOpacity={0.8}
             accessibilityRole="button"
             accessibilityLabel="Passar perfil"
@@ -420,7 +447,6 @@ export default function Discovery({ navigation }) {
               tapLight();
               next();
             }}
-            disabled={liking}
             activeOpacity={0.8}
             accessibilityRole="button"
             accessibilityLabel="Super like"
@@ -434,7 +460,6 @@ export default function Discovery({ navigation }) {
               tapMedium();
               swipeWithButton("like");
             }}
-            disabled={liking}
             activeOpacity={0.85}
             accessibilityRole="button"
             accessibilityLabel="Curtir perfil"

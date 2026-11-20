@@ -52,6 +52,7 @@ jest.mock('../../src/services/profile', () => ({
 }));
 
 jest.mock('../../src/services/interactions', () => ({
+  ...jest.requireActual('../../src/services/interactions'),
   likeProfile: jest.fn(),
   passProfile: jest.fn().mockResolvedValue({}),
 }));
@@ -81,6 +82,7 @@ async function renderDiscovery() {
 }
 
 beforeEach(() => {
+  jest.clearAllMocks();
   likeProfile.mockResolvedValue(false);
 });
 
@@ -131,7 +133,7 @@ describe('Discovery — redesign liquid glass', () => {
     expect(applyPreferences(MOCK_PROFILES, { minAge: 40, maxAge: 50, maxDistanceKm: 500, gender: 'all' })).toEqual([]);
   });
 
-  it('registra o like antes de avançar o baralho e permite recomeçar', async () => {
+  it('avança o baralho na hora, registra o like e, ao recomeçar, nunca repete quem já foi curtido/passado', async () => {
     await renderDiscovery();
     await act(async () => {
       fireEvent.press(screen.getByTestId('btn-like'));
@@ -151,8 +153,16 @@ describe('Discovery — redesign liquid glass', () => {
     await finishSwipe();
     expect(screen.getByTestId('btn-restart')).toBeTruthy();
 
-    fireEvent.press(screen.getByTestId('btn-restart'));
-    expect(screen.getByTestId('discovery-name').props.children.join('')).toContain('Julio e Talita');
+    // "Ver de novo" recarrega da API e filtra o que já foi processado: só
+    // volta quem foi pulado sem interação (antes reaparecia o perfil já
+    // curtido e a nova curtida dava 400 "Você já curtiu este perfil.").
+    const chamadas = fetchCompatibleProfiles.mock.calls.length;
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('btn-restart'));
+    });
+    expect(fetchCompatibleProfiles.mock.calls.length).toBe(chamadas + 1);
+    expect(screen.getByTestId('discovery-name').props.children.join('')).toContain('Julia Maria');
+    expect(likeProfile).toHaveBeenCalledTimes(2);
   });
 
   it('abre o modal com as duas fotos quando a API confirma o match', async () => {
@@ -191,6 +201,71 @@ describe('Discovery — redesign liquid glass', () => {
     );
     expect(screen.queryByText("It's a Match!")).toBeNull();
     expect(screen.getByTestId('discovery-name').props.children.join('')).toContain('Juliana Ferraz');
+  });
+
+  it('400 "Você já curtiu este perfil." não abre erro: trata como processado e segue', async () => {
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
+    likeProfile.mockRejectedValueOnce({
+      response: { status: 400, data: { message: 'Você já curtiu este perfil.' } },
+    });
+    await renderDiscovery();
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('btn-like'));
+    });
+    await finishSwipe();
+
+    expect(Alert.alert).not.toHaveBeenCalledWith('Não foi possível curtir', expect.anything());
+    expect(consoleError).not.toHaveBeenCalledWith('Erro ao registrar curtida:', expect.anything(), expect.anything());
+    expect(screen.queryByText("It's a Match!")).toBeNull();
+    expect(screen.getByTestId('discovery-name').props.children.join('')).toContain('Juliana Ferraz');
+    consoleError.mockRestore();
+  });
+
+  it('toques repetidos em ♥ durante a saída registram uma única curtida', async () => {
+    await renderDiscovery();
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('btn-like'));
+      fireEvent.press(screen.getByTestId('btn-like'));
+      fireEvent.press(screen.getByTestId('btn-pass'));
+    });
+    await finishSwipe();
+
+    expect(likeProfile).toHaveBeenCalledTimes(1);
+    expect(passProfile).not.toHaveBeenCalled();
+    // Avançou exatamente um cartão.
+    expect(screen.getByTestId('discovery-name').props.children.join('')).toContain('Juliana Ferraz');
+  });
+
+  it('o mesmo cartão avisando o swipe duas vezes só conta uma', async () => {
+    DiscoveryCard.mockClear();
+    await renderDiscovery();
+    const props = DiscoveryCard.mock.calls[DiscoveryCard.mock.calls.length - 1][0];
+
+    await act(async () => {
+      props.onSwipe('like');
+      props.onSwipe('like');
+    });
+
+    expect(likeProfile).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('discovery-name').props.children.join('')).toContain('Juliana Ferraz');
+  });
+
+  it('não trava esperando a API: o próximo cartão aparece com a curtida ainda pendente', async () => {
+    likeProfile.mockImplementationOnce(() => new Promise(() => {}));
+    await renderDiscovery();
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('btn-like'));
+    });
+    await finishSwipe();
+    expect(screen.getByTestId('discovery-name').props.children.join('')).toContain('Juliana Ferraz');
+
+    // E o novo cartão já aceita a próxima ação.
+    fireEvent.press(screen.getByTestId('btn-pass'));
+    await finishSwipe();
+    expect(passProfile).toHaveBeenCalledWith(MOCK_PROFILES[1].id);
   });
 
   it('calcula a distância real (Haversine) quando há coordenadas (T028)', () => {
@@ -256,12 +331,12 @@ describe('Discovery — redesign liquid glass', () => {
     submitReport.mockResolvedValue({ message: 'Denúncia enviada com sucesso.' });
     await renderDiscovery();
 
-    await act(async () => {
-      const cardProps = DiscoveryCard.mock.calls[DiscoveryCard.mock.calls.length - 1][0];
-      cardProps.onSwipe('pass');
-      cardProps.onSwipe('pass');
-      cardProps.onSwipe('pass');
-    });
+    // Cada cartão chama o próprio onSwipe (props do render mais recente).
+    for (let i = 0; i < 3; i += 1) {
+      await act(async () => {
+        DiscoveryCard.mock.calls[DiscoveryCard.mock.calls.length - 1][0].onSwipe('pass');
+      });
+    }
     expect(screen.getByTestId('discovery-name').props.children.join('')).toContain(
       'Sofia Espanha'
     );
