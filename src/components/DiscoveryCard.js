@@ -22,6 +22,7 @@ import Animated, {
   cancelAnimation,
   interpolate,
   runOnJS,
+  useAnimatedReaction,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
@@ -48,6 +49,9 @@ export const SWIPE_EXIT_DURATION_MS = 260;
 export const SWIPE_RESET_DELAY_MS = 280;
 // Rotação máxima (graus) — a mesma do web.
 export const SWIPE_MAX_ROTATION = 12;
+// Pilha: cada nível abaixo do topo encolhe 5% e desce 10 px.
+export const STACK_SCALE_STEP = 0.05;
+export const STACK_OFFSET_Y = 10;
 // O Pan só assume o toque depois de 8 px de arraste horizontal; um arraste
 // vertical maior que isso antes (rolar / tocar) libera o toque para os filhos.
 export const SWIPE_ACTIVE_OFFSET = 8;
@@ -70,7 +74,19 @@ export function resolveSwipe(translationX, velocityX, threshold) {
 
 // `ref.swipe("like" | "pass")`: os botões ♥ / X fazem a MESMA saída animada
 // do gesto (o cartão voa para o lado e só então o baralho avança).
-const DiscoveryCard = forwardRef(function DiscoveryCard({ profile, style, onSwipe, onReportPress, onBlockPress }, ref) {
+// Pilha (Descoberta): `depth` é a posição do cartão no baralho (0 = topo,
+// 1 = o próximo, 2 = o seguinte). Só o topo recebe toque e gesto; os de trás
+// ficam menores (5% por nível) e crescem conforme o topo é arrastado, lendo o
+// arraste do topo em `stackDragX` (shared value da tela). Quando o topo sai, o
+// próximo já está em tamanho cheio e vira o topo SEM remontar (mesma key), então
+// foto, nome e idade já estão desenhados: nada pisca.
+const DiscoveryCard = forwardRef(function DiscoveryCard(
+  { profile, style, onSwipe, onReportPress, onBlockPress, depth = 0, stackDragX },
+  ref
+) {
+  const isTop = depth === 0;
+  // testIDs dos cartões de trás ganham sufixo: o topo continua único nos testes.
+  const tid = (id) => (isTop ? id : `${id}-${depth}`);
   // Só o fundo/borda do card dependem do tema; o texto fica sobre a foto
   // (sombra escura), então mantém cores fixas nos dois modos.
   const { colors } = useTheme();
@@ -79,7 +95,6 @@ const DiscoveryCard = forwardRef(function DiscoveryCard({ profile, style, onSwip
   const swipeThreshold = Math.round(windowWidth * SWIPE_SCREEN_RATIO);
   const translateX = useSharedValue(0);
   const translateY = useSharedValue(0);
-  const scale = useSharedValue(0.95);
   // Posição do cartão quando o dedo pousou (o arraste soma a partir dela).
   const startX = useSharedValue(0);
   const startY = useSharedValue(0);
@@ -89,15 +104,15 @@ const DiscoveryCard = forwardRef(function DiscoveryCard({ profile, style, onSwip
   const exitTimer = useRef(null);
   onSwipeRef.current = onSwipe;
 
-  // Perfil novo: cartão no centro, subindo suavemente (como o próximo da
-  // pilha assumindo o lugar).
-  useEffect(() => {
-    translateX.value = 0;
-    translateY.value = 0;
-    exiting.value = false;
-    scale.value = 0.95;
-    scale.value = withSpring(1, { damping: 18, stiffness: 220 });
-  }, [profile, translateX, translateY, scale, exiting]);
+  // O topo publica o próprio arraste para a pilha (os cartões de trás crescem
+  // com ele). Ao virar topo, publica a posição atual (0) e zera o crescimento.
+  useAnimatedReaction(
+    () => translateX.value,
+    (x) => {
+      if (isTop && stackDragX) stackDragX.value = x;
+    },
+    [isTop, stackDragX]
+  );
 
   useEffect(() => () => clearTimeout(exitTimer.current), []);
 
@@ -110,7 +125,7 @@ const DiscoveryCard = forwardRef(function DiscoveryCard({ profile, style, onSwip
   }, []);
 
   function flyOut(direction) {
-    if (exiting.value) return;
+    if (!isTop || exiting.value) return;
     exiting.value = true;
     const offScreen = direction === "like" ? windowWidth * 1.4 : -windowWidth * 1.4;
     translateX.value = withTiming(offScreen, { duration: SWIPE_EXIT_DURATION_MS });
@@ -135,6 +150,7 @@ const DiscoveryCard = forwardRef(function DiscoveryCard({ profile, style, onSwip
   const pan = useMemo(
     () =>
       Gesture.Pan()
+        .enabled(isTop)
         .activeOffsetX([-SWIPE_ACTIVE_OFFSET, SWIPE_ACTIVE_OFFSET])
         .failOffsetY([-SWIPE_FAIL_OFFSET_Y, SWIPE_FAIL_OFFSET_Y])
         .onStart(() => {
@@ -172,18 +188,27 @@ const DiscoveryCard = forwardRef(function DiscoveryCard({ profile, style, onSwip
             translateY.value = withSpring(0, SPRING_BACK);
           }
         }),
-    [swipeThreshold, windowWidth, finishExit, translateX, translateY, startX, startY, exiting]
+    [isTop, swipeThreshold, windowWidth, finishExit, translateX, translateY, startX, startY, exiting]
   );
 
   // Rotação proporcional ao arraste (até ±12°) dá o "peso" visual do gesto.
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: translateX.value },
-      { translateY: translateY.value },
-      { rotate: `${interpolate(translateX.value, [-windowWidth, 0, windowWidth], [-SWIPE_MAX_ROTATION, 0, SWIPE_MAX_ROTATION])}deg` },
-      { scale: scale.value },
-    ],
-  }));
+  // Cartões de trás: cada nível encolhe 5% e desce 10 px; o arraste do topo
+  // (0 → threshold) os leva até o nível de cima (0,95 → 1 para o próximo).
+  const animatedStyle = useAnimatedStyle(() => {
+    let level = 0;
+    if (depth > 0) {
+      const drag = stackDragX ? Math.abs(stackDragX.value) : 0;
+      level = Math.max(depth - Math.min(drag / swipeThreshold, 1), 0);
+    }
+    return {
+      transform: [
+        { translateX: translateX.value },
+        { translateY: translateY.value + level * STACK_OFFSET_Y },
+        { rotate: `${interpolate(translateX.value, [-windowWidth, 0, windowWidth], [-SWIPE_MAX_ROTATION, 0, SWIPE_MAX_ROTATION])}deg` },
+        { scale: 1 - level * STACK_SCALE_STEP },
+      ],
+    };
+  });
 
   // Selos CURTI/PASSAR surgem conforme o arraste se aproxima do threshold.
   const likeStampStyle = useAnimatedStyle(() => ({
@@ -207,18 +232,23 @@ const DiscoveryCard = forwardRef(function DiscoveryCard({ profile, style, onSwip
     // seria recortado pelo overflow: hidden) deixa a saída visível (T032).
     <GestureDetector gesture={pan}>
       <Animated.View
-        testID="discovery-card"
+        testID={tid("discovery-card")}
+        // Topo no topo absoluto (zIndex + elevation no Android) e o único que
+        // recebe toque; os de trás nem aparecem para o leitor de tela.
+        pointerEvents={isTop ? "auto" : "none"}
+        importantForAccessibility={isTop ? "auto" : "no-hide-descendants"}
+        accessibilityElementsHidden={!isTop}
         style={[styles.card, themedCard, { flex: 1, maxHeight: Math.round(windowHeight * CARD_SCREEN_RATIO) }, style, animatedStyle]}
       >
         <ImageBackground
-          testID="discovery-card-image"
+          testID={tid("discovery-card-image")}
           source={{ uri: profile.photo }}
           imageStyle={styles.image}
           resizeMode="cover"
           style={styles.fill}
         >
           <TouchableOpacity
-            testID="btn-report-profile"
+            testID={tid("btn-report-profile")}
             style={styles.optionsButton}
             onPress={onReportPress}
             activeOpacity={0.75}
@@ -230,7 +260,7 @@ const DiscoveryCard = forwardRef(function DiscoveryCard({ profile, style, onSwip
 
           {onBlockPress ? (
             <TouchableOpacity
-              testID="btn-block-profile"
+              testID={tid("btn-block-profile")}
               style={[styles.optionsButton, { backgroundColor: "rgba(231,76,60,0.45)" }]}
               onPress={onBlockPress}
               activeOpacity={0.75}
@@ -248,18 +278,18 @@ const DiscoveryCard = forwardRef(function DiscoveryCard({ profile, style, onSwip
             </BlurView>
           ) : null}
 
-          <LinearGradient testID="discovery-shade" colors={["transparent", "rgba(0,0,0,0.85)"]} style={styles.shade} />
+          <LinearGradient testID={tid("discovery-shade")} colors={["transparent", "rgba(0,0,0,0.85)"]} style={styles.shade} />
 
           {/* Selos do gesto (T032) — pointerEvents="none" para não roubar o toque. */}
-          <Animated.View style={[styles.stamp, styles.stampLike, likeStampStyle]} pointerEvents="none" testID="discovery-stamp-like">
+          <Animated.View style={[styles.stamp, styles.stampLike, likeStampStyle]} pointerEvents="none" testID={tid("discovery-stamp-like")}>
             <Text style={[styles.stampText, styles.stampLikeText]}>CURTI</Text>
           </Animated.View>
-          <Animated.View style={[styles.stamp, styles.stampPass, passStampStyle]} pointerEvents="none" testID="discovery-stamp-pass">
+          <Animated.View style={[styles.stamp, styles.stampPass, passStampStyle]} pointerEvents="none" testID={tid("discovery-stamp-pass")}>
             <Text style={[styles.stampText, styles.stampPassText]}>PASSAR</Text>
           </Animated.View>
 
           <View style={styles.footer}>
-            <Text testID="discovery-name" style={styles.name}>
+            <Text testID={tid("discovery-name")} style={styles.name}>
               {profile.name}, {profile.age}
             </Text>
             <Text style={styles.loc}>Mora em {profile.neighborhood}, {profile.city}</Text>

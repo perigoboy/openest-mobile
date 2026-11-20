@@ -17,6 +17,7 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { useSharedValue } from "react-native-reanimated";
 import { Ionicons } from "@expo/vector-icons";
 import { Avatar, DiscoveryCard, Loader } from "../../components";
 import { useAuth } from "../../contexts/AuthContext";
@@ -68,6 +69,10 @@ function shortFilterLabel(prefs) {
   return "Perto de mim";
 }
 
+// Cartões montados na pilha (topo + 2 atrás): o 3º já carrega a foto antes de
+// aparecer.
+const STACK_SIZE = 3;
+
 export default function Discovery({ navigation }) {
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
@@ -106,14 +111,19 @@ export default function Discovery({ navigation }) {
     (item) => !hiddenProfileIds.current.has(item.id)
   );
   const profile = visibleDeck[index] || null;
-  const nextProfile = visibleDeck[index + 1] || null;
+  // Pilha visível: o topo e até 2 atrás, todos completos (foto, nome, idade,
+  // botões) para a troca nunca piscar um cartão vazio.
+  const stack = visibleDeck.slice(index, index + STACK_SIZE);
+  // Arraste do cartão do topo (px), lido pelos cartões de trás para crescerem.
+  const stackDragX = useSharedValue(0);
   // Sempre o perfil do render mais recente (callbacks do cartão/timers).
   const profileRef = useRef(profile);
   profileRef.current = profile;
   // Cartão novo na tela → libera os botões de novo.
   useEffect(() => {
     isSwipingRef.current = false;
-  }, [profile?.id]);
+    stackDragX.value = 0;
+  }, [profile?.id, stackDragX]);
 
   // Busca os perfis compatíveis na API e reseta o baralho para o 1º card.
   const loadProfiles = useCallback(async (currentPrefs) => {
@@ -384,20 +394,30 @@ export default function Discovery({ navigation }) {
             <Loader />
           ) : profile ? (
             <View style={[styles.deckStack, { maxHeight: Math.round(windowHeight * CARD_SCREEN_RATIO) }]}>
-              {/* Próximo perfil espiando atrás: quando o cartão sai, ele já está ali. */}
-              {nextProfile?.photo ? (
-                <View style={styles.peek} pointerEvents="none" testID="discovery-next-peek">
-                  <Image source={{ uri: nextProfile.photo }} style={styles.peekImage} resizeMode="cover" />
-                </View>
-              ) : null}
-            <DiscoveryCard
-              key={profile.id}
-              ref={cardRef}
-              profile={profile}
-              onSwipe={handleCardSwipe}
-              onReportPress={() => openReportModal(profile)}
-              onBlockPress={() => handleBlockUser(profile)}
-            />
+              {/* Ordem invertida: o último desenhado fica por cima, então o
+                  topo (index) vem por último e ainda leva zIndex/elevation
+                  maiores. Keys por perfil: quando o topo sai, o próximo vira
+                  topo sem remontar (foto já carregada, sem flicker). */}
+              {stack
+                .map((item, depth) => ({ item, depth }))
+                .reverse()
+                .map(({ item, depth }) => {
+                  const isTop = depth === 0;
+                  const layer = STACK_SIZE - depth;
+                  return (
+                    <DiscoveryCard
+                      key={item.id}
+                      ref={isTop ? cardRef : undefined}
+                      depth={depth}
+                      stackDragX={stackDragX}
+                      profile={item}
+                      style={[styles.stackCard, { zIndex: layer, elevation: layer }]}
+                      onSwipe={isTop ? handleCardSwipe : undefined}
+                      onReportPress={() => openReportModal(item)}
+                      onBlockPress={() => handleBlockUser(item)}
+                    />
+                  );
+                })}
             </View>
           ) : (
             <View style={styles.empty}>
@@ -662,17 +682,10 @@ const createStyles = (colors) =>
     },
     pillText: { ...typography.label, fontSize: 12, color: colors.textPrimary, flexShrink: 1 },
     cardArea: { flex: 1, justifyContent: "center", paddingVertical: 10, overflow: "hidden" },
-    // Pilha: cartão atual por cima e o próximo espiando atrás (mesmo tamanho).
+    // Pilha: cartão atual por cima e os próximos atrás (menores).
     deckStack: { flex: 1, width: "100%" },
-    peek: {
-      ...StyleSheet.absoluteFillObject,
-      borderRadius: 24,
-      overflow: "hidden",
-      backgroundColor: colors.surfaceMuted,
-      transform: [{ scale: 0.95 }, { translateY: 10 }],
-      opacity: 0.85,
-    },
-    peekImage: { width: "100%", height: "100%" },
+    // Todos os cartões ocupam a mesma área; a ordem/zIndex decide quem fica em cima.
+    stackCard: { ...StyleSheet.absoluteFillObject },
     empty: {
       borderRadius: radius.xl,
       padding: spacing.lg,

@@ -246,3 +246,34 @@ describe("DiscoveryCard — arraste com o dedo (gesto Pan)", () => {
     expect(onSwipe).toHaveBeenCalledWith("pass");
   });
 });
+
+describe("DiscoveryCard — cartão de trás da pilha", () => {
+  it("não recebe toque, não tem gesto ativo e ignora ref.swipe", () => {
+    jest.useFakeTimers();
+    const onSwipe = jest.fn();
+    const ref = React.createRef();
+    render(<DiscoveryCard ref={ref} profile={PROFILE} depth={1} onSwipe={onSwipe} />);
+
+    const card = screen.getByTestId("discovery-card-1", { includeHiddenElements: true });
+    expect(card.props.pointerEvents).toBe("none");
+    expect(card.props.importantForAccessibility).toBe("no-hide-descendants");
+    expect(__getLastGesture().config.enabled).toBe(false);
+
+    act(() => ref.current.swipe("like"));
+    act(() => jest.advanceTimersByTime(SWIPE_EXIT_DURATION_MS));
+    expect(onSwipe).not.toHaveBeenCalled();
+    jest.useRealTimers();
+  });
+
+  it("mostra os dados completos do perfil (sem cartão vazio na troca)", () => {
+    render(<DiscoveryCard profile={PROFILE} depth={1} />);
+    expect(screen.getByTestId("discovery-name-1", { includeHiddenElements: true }).props.children.join("")).toBe("Juliana Ferraz, 26");
+    expect(screen.getByTestId("discovery-card-image-1", { includeHiddenElements: true }).props.source.uri).toBe(PROFILE.photo);
+  });
+
+  it("o topo tem gesto ativo e recebe toque", () => {
+    render(<DiscoveryCard profile={PROFILE} onSwipe={jest.fn()} />);
+    expect(screen.getByTestId("discovery-card").props.pointerEvents).toBe("auto");
+    expect(__getLastGesture().config.enabled).toBe(true);
+  });
+});

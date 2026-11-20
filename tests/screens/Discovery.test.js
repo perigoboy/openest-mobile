@@ -3,7 +3,7 @@
 // e exibe o baralho vindo da API; os testes de filtragem continuam cobrindo a
 // função pura applyPreferences (T027/T028).
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, StyleSheet } from 'react-native';
 import { render, screen, fireEvent, act, within } from '@testing-library/react-native';
 import Discovery, { applyPreferences } from '../../src/screens/Discovery';
 import { fetchMyProfile } from "../../src/services/profile";
@@ -72,6 +72,12 @@ jest.mock('../../src/components', () => {
     DiscoveryCard: jest.fn((props) => ReactActual.createElement(actual.DiscoveryCard, props)),
   };
 });
+
+// Props do cartão do topo no render mais recente (a pilha monta até 3).
+function topCardProps() {
+  const tops = DiscoveryCard.mock.calls.map((c) => c[0]).filter((p) => !p.depth);
+  return tops[tops.length - 1];
+}
 
 async function renderDiscovery() {
   const navigation = { navigate: jest.fn(), goBack: jest.fn() };
@@ -241,7 +247,7 @@ describe('Discovery — redesign liquid glass', () => {
   it('o mesmo cartão avisando o swipe duas vezes só conta uma', async () => {
     DiscoveryCard.mockClear();
     await renderDiscovery();
-    const props = DiscoveryCard.mock.calls[DiscoveryCard.mock.calls.length - 1][0];
+    const props = topCardProps();
 
     await act(async () => {
       props.onSwipe('like');
@@ -268,6 +274,46 @@ describe('Discovery — redesign liquid glass', () => {
     expect(passProfile).toHaveBeenCalledWith(MOCK_PROFILES[1].id);
   });
 
+  it('pilha: topo desenhado por último, com zIndex/elevation maiores e o único que recebe toque', async () => {
+    await renderDiscovery();
+    const cards = screen.UNSAFE_root.findAll(
+      (n) => typeof n.type === 'string' && /^discovery-card(-\d)?$/.test(n.props.testID || '')
+    );
+    expect(cards.map((c) => c.props.testID)).toEqual(['discovery-card-2', 'discovery-card-1', 'discovery-card']);
+
+    const top = StyleSheet.flatten(screen.getByTestId('discovery-card').props.style);
+    const behind = StyleSheet.flatten(screen.getByTestId('discovery-card-1', { includeHiddenElements: true }).props.style);
+    expect(top.zIndex).toBeGreaterThan(behind.zIndex);
+    expect(top.elevation).toBeGreaterThan(behind.elevation);
+    expect(screen.getByTestId('discovery-card').props.pointerEvents).toBe('auto');
+    expect(screen.getByTestId('discovery-card-1', { includeHiddenElements: true }).props.pointerEvents).toBe('none');
+    expect(screen.getByTestId('discovery-card-2', { includeHiddenElements: true }).props.pointerEvents).toBe('none');
+  });
+
+  it('pilha: os cartões de trás já vêm completos (foto, nome e idade)', async () => {
+    await renderDiscovery();
+    expect(screen.getByTestId('discovery-name-1', { includeHiddenElements: true }).props.children.join('')).toContain(MOCK_PROFILES[1].name);
+    expect(screen.getByTestId('discovery-card-image-1', { includeHiddenElements: true }).props.source.uri).toBe(MOCK_PROFILES[1].photo);
+    expect(screen.getByTestId('discovery-name-2', { includeHiddenElements: true }).props.children.join('')).toContain(MOCK_PROFILES[2].name);
+  });
+
+  it('o swipe funciona em 100% dos perfis, do primeiro ao último', async () => {
+    await renderDiscovery();
+    for (let i = 0; i < MOCK_PROFILES.length; i += 1) {
+      expect(screen.getByTestId('discovery-name').props.children.join('')).toContain(MOCK_PROFILES[i].name);
+      await act(async () => {
+        topCardProps().onSwipe(i % 2 === 0 ? 'like' : 'pass');
+      });
+    }
+    expect(likeProfile.mock.calls.map((c) => c[0])).toEqual(
+      MOCK_PROFILES.filter((_, i) => i % 2 === 0).map((p) => p.id)
+    );
+    expect(passProfile.mock.calls.map((c) => c[0])).toEqual(
+      MOCK_PROFILES.filter((_, i) => i % 2 === 1).map((p) => p.id)
+    );
+    expect(screen.getByText('Você viu todo mundo')).toBeTruthy();
+  });
+
   it('calcula a distância real (Haversine) quando há coordenadas (T028)', () => {
     // Perfis com lat/long (formato previsto para o backend do Discovery Engine).
     const nearby = { name: 'Perto', age: 26, latitude: -3.7172, longitude: -38.5005, kind: 'single' };
@@ -285,7 +331,7 @@ describe('Discovery — redesign liquid glass', () => {
     DiscoveryCard.mockClear();
     await renderDiscovery();
 
-    const props = DiscoveryCard.mock.calls[DiscoveryCard.mock.calls.length - 1][0];
+    const props = topCardProps();
     expect(typeof props.onSwipe).toBe('function');
 
     // O swipe para a direita usa a mesma API do botão Like.
@@ -334,7 +380,7 @@ describe('Discovery — redesign liquid glass', () => {
     // Cada cartão chama o próprio onSwipe (props do render mais recente).
     for (let i = 0; i < 3; i += 1) {
       await act(async () => {
-        DiscoveryCard.mock.calls[DiscoveryCard.mock.calls.length - 1][0].onSwipe('pass');
+        topCardProps().onSwipe('pass');
       });
     }
     expect(screen.getByTestId('discovery-name').props.children.join('')).toContain(
