@@ -3,7 +3,7 @@
 // e exibe o baralho vindo da API; os testes de filtragem continuam cobrindo a
 // função pura applyPreferences (T027/T028).
 import React from 'react';
-import { Alert, StyleSheet } from 'react-native';
+import { Alert } from 'react-native';
 import { render, screen, fireEvent, act, within } from '@testing-library/react-native';
 import Discovery, { applyPreferences } from '../../src/screens/Discovery';
 import { fetchMyProfile } from "../../src/services/profile";
@@ -274,27 +274,18 @@ describe('Discovery — redesign liquid glass', () => {
     expect(passProfile).toHaveBeenCalledWith(MOCK_PROFILES[1].id);
   });
 
-  it('pilha: topo desenhado por último, com zIndex/elevation maiores e o único que recebe toque', async () => {
+  it('mostra estritamente 1 cartão por vez', async () => {
     await renderDiscovery();
-    const cards = screen.UNSAFE_root.findAll(
-      (n) => typeof n.type === 'string' && /^discovery-card(-\d)?$/.test(n.props.testID || '')
-    );
-    expect(cards.map((c) => c.props.testID)).toEqual(['discovery-card-2', 'discovery-card-1', 'discovery-card']);
+    expect(screen.getAllByTestId('discovery-card', { includeHiddenElements: true })).toHaveLength(1);
+    expect(screen.getAllByTestId('discovery-name', { includeHiddenElements: true })).toHaveLength(1);
+    expect(screen.queryByTestId('discovery-card-1', { includeHiddenElements: true })).toBeNull();
+    expect(screen.getByTestId('discovery-name').props.children.join('')).toContain(MOCK_PROFILES[0].name);
 
-    const top = StyleSheet.flatten(screen.getByTestId('discovery-card').props.style);
-    const behind = StyleSheet.flatten(screen.getByTestId('discovery-card-1', { includeHiddenElements: true }).props.style);
-    expect(top.zIndex).toBeGreaterThan(behind.zIndex);
-    expect(top.elevation).toBeGreaterThan(behind.elevation);
-    expect(screen.getByTestId('discovery-card').props.pointerEvents).toBe('auto');
-    expect(screen.getByTestId('discovery-card-1', { includeHiddenElements: true }).props.pointerEvents).toBe('none');
-    expect(screen.getByTestId('discovery-card-2', { includeHiddenElements: true }).props.pointerEvents).toBe('none');
-  });
-
-  it('pilha: os cartões de trás já vêm completos (foto, nome e idade)', async () => {
-    await renderDiscovery();
-    expect(screen.getByTestId('discovery-name-1', { includeHiddenElements: true }).props.children.join('')).toContain(MOCK_PROFILES[1].name);
-    expect(screen.getByTestId('discovery-card-image-1', { includeHiddenElements: true }).props.source.uri).toBe(MOCK_PROFILES[1].photo);
-    expect(screen.getByTestId('discovery-name-2', { includeHiddenElements: true }).props.children.join('')).toContain(MOCK_PROFILES[2].name);
+    await act(async () => {
+      topCardProps().onSwipe('pass');
+    });
+    expect(screen.getAllByTestId('discovery-card', { includeHiddenElements: true })).toHaveLength(1);
+    expect(screen.getByTestId('discovery-name').props.children.join('')).toContain(MOCK_PROFILES[1].name);
   });
 
   it('o swipe funciona em 100% dos perfis, do primeiro ao último', async () => {

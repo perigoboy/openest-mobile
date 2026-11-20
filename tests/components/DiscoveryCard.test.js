@@ -9,12 +9,11 @@ import { LinearGradient } from "expo-linear-gradient";
 import DiscoveryCard, {
   CARD_SCREEN_RATIO,
   resolveSwipe,
-  SWIPE_ACTIVE_OFFSET,
+  shouldCaptureSwipe,
   SWIPE_EXIT_DURATION_MS,
-  SWIPE_FAIL_OFFSET_Y,
+  SWIPE_THRESHOLD,
   SWIPE_VELOCITY_THRESHOLD,
 } from "../../src/components/DiscoveryCard";
-import { __getLastGesture } from "react-native-gesture-handler";
 
 // Módulos nativos que não rodam no Jest (mesmos mocks dos testes das telas).
 jest.mock("expo-linear-gradient", () => {
@@ -64,7 +63,7 @@ describe("DiscoveryCard — conteúdo (T029)", () => {
 
   it("renderiza localização e distância", () => {
     renderCard();
-    expect(screen.getByText("Mora em Meireles, Fortaleza")).toBeTruthy();
+    expect(screen.getByText("Meireles, Fortaleza")).toBeTruthy();
     expect(screen.getByText("0,5 quilômetros")).toBeTruthy();
   });
 
@@ -100,42 +99,161 @@ describe("DiscoveryCard — badge de casal/grupo (T029)", () => {
   });
 });
 
-describe("DiscoveryCard — gesto de swipe (T032)", () => {
-  it("resolveSwipe: arraste curto não completa o swipe", () => {
-    expect(resolveSwipe(0, 0, 100)).toBeNull();
-    expect(resolveSwipe(40, 0, 100)).toBeNull();
-    expect(resolveSwipe(-40, 0, 100)).toBeNull();
+describe("DiscoveryCard — regras do swipe", () => {
+  it("só captura arraste horizontal dominante acima de 6 px", () => {
+    expect(shouldCaptureSwipe({ dx: 4, dy: 0 })).toBe(false);
+    expect(shouldCaptureSwipe({ dx: 7, dy: 2 })).toBe(true);
+    expect(shouldCaptureSwipe({ dx: -7, dy: 2 })).toBe(true);
+    expect(shouldCaptureSwipe({ dx: 10, dy: 30 })).toBe(false);
   });
 
-  it("resolveSwipe: ultrapassar o threshold completa like (direita) ou pass (esquerda)", () => {
-    expect(resolveSwipe(100, 0, 100)).toBe("like");
-    expect(resolveSwipe(130, 0, 100)).toBe("like");
-    expect(resolveSwipe(-100, 0, 100)).toBe("pass");
+  it("dx > 110 curte, dx < -110 passa, meio-termo volta ao centro", () => {
+    expect(resolveSwipe(SWIPE_THRESHOLD + 1, 0)).toBe("like");
+    expect(resolveSwipe(-SWIPE_THRESHOLD - 1, 0)).toBe("pass");
+    expect(resolveSwipe(60, 0)).toBeNull();
+    expect(resolveSwipe(-60, 0)).toBeNull();
   });
 
-  it("resolveSwipe: flick rápido completa mesmo com deslocamento curto", () => {
-    expect(resolveSwipe(30, SWIPE_VELOCITY_THRESHOLD, 100)).toBe("like");
-    expect(resolveSwipe(-30, -SWIPE_VELOCITY_THRESHOLD, 100)).toBe("pass");
-  });
-
-  it("resolveSwipe: velocidade contrária ao arraste não completa o swipe", () => {
-    expect(resolveSwipe(-30, SWIPE_VELOCITY_THRESHOLD, 100)).toBeNull();
-    expect(resolveSwipe(30, -SWIPE_VELOCITY_THRESHOLD, 100)).toBeNull();
-  });
-
-  it("renderiza com onSwipe e os selos CURTIR/PASSAR", () => {
-    render(<DiscoveryCard profile={PROFILE} onSwipe={jest.fn()} />);
-    expect(screen.getByTestId("discovery-card")).toBeTruthy();
-    expect(screen.getByTestId("discovery-stamp-like")).toBeTruthy();
-    expect(screen.getByTestId("discovery-stamp-pass")).toBeTruthy();
-    expect(screen.getByText("CURTI")).toBeTruthy();
-    expect(screen.getByText("PASSAR")).toBeTruthy();
+  it("flick rápido completa só no mesmo sentido do arraste", () => {
+    expect(resolveSwipe(40, SWIPE_VELOCITY_THRESHOLD)).toBe("like");
+    expect(resolveSwipe(-40, -SWIPE_VELOCITY_THRESHOLD)).toBe("pass");
+    expect(resolveSwipe(-40, SWIPE_VELOCITY_THRESHOLD)).toBeNull();
+    expect(resolveSwipe(40, -SWIPE_VELOCITY_THRESHOLD)).toBeNull();
   });
 });
 
-describe("DiscoveryCard — botões animam a saída (paridade com o web)", () => {
-  it("ref.swipe chama onSwipe só depois da saída e uma única vez", async () => {
-    jest.useFakeTimers();
+describe("DiscoveryCard — dados sem lacunas", () => {
+  it("sem idade nem local não mostra '?' nem 'Mora em ,'", () => {
+    renderCard({ age: "?", neighborhood: null, city: null, distance: null });
+    expect(screen.getByTestId("discovery-name").props.children.join("")).toBe("Juliana Ferraz");
+    expect(screen.queryByText(/Mora em/)).toBeNull();
+  });
+
+  it("mostra a bio quando existe", () => {
+    renderCard({ bio: "Café e trilhas" });
+    expect(screen.getByTestId("discovery-bio").props.children).toBe("Café e trilhas");
+  });
+});
+
+// Simula o dedo de verdade pelos panHandlers do cartão (mesmo caminho do
+// PanResponder no aparelho), com o histórico de toques que ele lê.
+function criarDedo(card) {
+  let t = 0;
+  const bank = [{
+    touchActive: true,
+    startPageX: 0, startPageY: 0, startTimeStamp: 0,
+    currentPageX: 0, currentPageY: 0, currentTimeStamp: 0,
+    previousPageX: 0, previousPageY: 0, previousTimeStamp: 0,
+  }];
+  const history = { numberActiveTouches: 1, indexOfSingleActiveTouch: 0, mostRecentTimeStamp: 0, touchBank: bank };
+  const evento = () => ({ nativeEvent: { touches: [{}], changedTouches: [{}] }, touchHistory: history });
+  const mover = (x, y, dt = 16) => {
+    t += dt;
+    const touch = bank[0];
+    Object.assign(touch, {
+      previousPageX: touch.currentPageX, previousPageY: touch.currentPageY, previousTimeStamp: touch.currentTimeStamp,
+      currentPageX: x, currentPageY: y, currentTimeStamp: t,
+    });
+    history.mostRecentTimeStamp = t;
+  };
+  const h = () => card().props;
+  return {
+    arrastar(passos) {
+      act(() => {
+        h().onResponderGrant(evento());
+        for (const [x, y] of passos) {
+          mover(x, y);
+          h().onResponderMove(evento());
+        }
+      });
+    },
+    capturaria(x, y) {
+      mover(x, y);
+      // Fase de captura primeiro (é ela que atualiza dx/dy), como no aparelho.
+      return h().onMoveShouldSetResponderCapture(evento());
+    },
+    soltar() {
+      act(() => {
+        h().onResponderRelease(evento());
+      });
+    },
+  };
+}
+
+// Passos lentos (sem flick), terminando em dx.
+const lento = (dx) => Array.from({ length: 10 }, (_, i) => [Math.round((dx * (i + 1)) / 10), 0]);
+
+describe("DiscoveryCard — arraste com o dedo (PanResponder)", () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  const card = () => screen.getByTestId("discovery-card");
+
+  it("assume o toque só com arraste horizontal", () => {
+    // Um cartão por toque (o PanResponder só zera o gesto ao soltar).
+    const vertical = render(<DiscoveryCard profile={PROFILE} onSwipe={jest.fn()} />);
+    expect(criarDedo(card).capturaria(2, 40)).toBe(false);
+    vertical.unmount();
+    render(<DiscoveryCard profile={PROFILE} onSwipe={jest.fn()} />);
+    expect(criarDedo(card).capturaria(20, 3)).toBe(true);
+  });
+
+  it("arrastar além de 110 px para a direita curte, depois da saída e uma vez só", () => {
+    const onSwipe = jest.fn();
+    render(<DiscoveryCard profile={PROFILE} onSwipe={onSwipe} />);
+    const dedo = criarDedo(card);
+    dedo.arrastar(lento(160));
+    dedo.soltar();
+    expect(onSwipe).not.toHaveBeenCalled();
+    act(() => jest.advanceTimersByTime(SWIPE_EXIT_DURATION_MS + 50));
+    expect(onSwipe).toHaveBeenCalledTimes(1);
+    expect(onSwipe).toHaveBeenCalledWith("like");
+  });
+
+  it("arrastar além de 110 px para a esquerda passa", () => {
+    const onSwipe = jest.fn();
+    render(<DiscoveryCard profile={PROFILE} onSwipe={onSwipe} />);
+    const dedo = criarDedo(card);
+    dedo.arrastar(lento(-160));
+    dedo.soltar();
+    act(() => jest.advanceTimersByTime(SWIPE_EXIT_DURATION_MS + 50));
+    expect(onSwipe).toHaveBeenCalledWith("pass");
+  });
+
+  it("arraste curto volta ao centro e o cartão continua arrastável", () => {
+    const onSwipe = jest.fn();
+    render(<DiscoveryCard profile={PROFILE} onSwipe={onSwipe} />);
+    const dedo = criarDedo(card);
+    dedo.arrastar(lento(60));
+    dedo.soltar();
+    act(() => jest.advanceTimersByTime(1000));
+    expect(onSwipe).not.toHaveBeenCalled();
+
+    const dedo2 = criarDedo(card);
+    dedo2.arrastar(lento(-200));
+    dedo2.soltar();
+    act(() => jest.advanceTimersByTime(SWIPE_EXIT_DURATION_MS + 50));
+    expect(onSwipe).toHaveBeenCalledWith("pass");
+  });
+
+  it("um novo arraste durante a saída é ignorado", () => {
+    const onSwipe = jest.fn();
+    render(<DiscoveryCard profile={PROFILE} onSwipe={onSwipe} />);
+    const dedo = criarDedo(card);
+    dedo.arrastar(lento(200));
+    dedo.soltar();
+    expect(criarDedo(card).capturaria(-40, 0)).toBe(false);
+    act(() => jest.advanceTimersByTime(SWIPE_EXIT_DURATION_MS + 50));
+    expect(onSwipe).toHaveBeenCalledTimes(1);
+    expect(onSwipe).toHaveBeenCalledWith("like");
+  });
+});
+
+describe("DiscoveryCard — botões fazem a mesma saída", () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it("ref.swipe chama onSwipe só depois da saída e uma única vez", () => {
     const onSwipe = jest.fn();
     const ref = React.createRef();
     render(<DiscoveryCard ref={ref} profile={PROFILE} onSwipe={onSwipe} />);
@@ -143,137 +261,19 @@ describe("DiscoveryCard — botões animam a saída (paridade com o web)", () =>
     act(() => {
       ref.current.swipe("like");
       ref.current.swipe("like"); // toque duplo durante a saída é ignorado
+      ref.current.swipe("pass");
     });
     expect(onSwipe).not.toHaveBeenCalled();
-
-    act(() => {
-      jest.advanceTimersByTime(SWIPE_EXIT_DURATION_MS);
-    });
+    act(() => jest.advanceTimersByTime(SWIPE_EXIT_DURATION_MS + 50));
     expect(onSwipe).toHaveBeenCalledTimes(1);
     expect(onSwipe).toHaveBeenCalledWith("like");
-    jest.useRealTimers();
   });
 
-  it("selos CURTI e PASSAR", () => {
+  it("renderiza os selos CURTI e PASSAR", () => {
     render(<DiscoveryCard profile={PROFILE} onSwipe={jest.fn()} />);
+    expect(screen.getByTestId("discovery-stamp-like")).toBeTruthy();
+    expect(screen.getByTestId("discovery-stamp-pass")).toBeTruthy();
     expect(screen.getByText("CURTI")).toBeTruthy();
     expect(screen.getByText("PASSAR")).toBeTruthy();
-  });
-});
-
-describe("DiscoveryCard — arraste com o dedo (gesto Pan)", () => {
-  const largura = () => Dimensions.get("window").width;
-
-  function arrastar(gesture, translationX, velocityX = 0) {
-    act(() => {
-      gesture.handlers.onStart({});
-      gesture.handlers.onUpdate({ translationX, translationY: 0 });
-      gesture.handlers.onEnd({ translationX, velocityX });
-      gesture.handlers.onFinalize({}, true);
-    });
-  }
-
-  afterEach(() => jest.useRealTimers());
-
-  it("só assume arraste horizontal dominante (não rouba toques dos botões do cartão)", () => {
-    render(<DiscoveryCard profile={PROFILE} onSwipe={jest.fn()} />);
-    const { config } = __getLastGesture();
-    expect(config.activeOffsetX).toEqual([-SWIPE_ACTIVE_OFFSET, SWIPE_ACTIVE_OFFSET]);
-    expect(config.failOffsetY).toEqual([-SWIPE_FAIL_OFFSET_Y, SWIPE_FAIL_OFFSET_Y]);
-  });
-
-  it("o gesto é o mesmo entre renders (não é re-anexado no meio do arraste)", () => {
-    const { rerender } = render(<DiscoveryCard profile={PROFILE} onSwipe={jest.fn()} />);
-    const primeiro = __getLastGesture();
-    rerender(<DiscoveryCard profile={PROFILE} onSwipe={jest.fn()} />);
-    expect(__getLastGesture()).toBe(primeiro);
-  });
-
-  it("arrastar além do limite para a direita curte, depois da saída e uma vez só", () => {
-    jest.useFakeTimers();
-    const onSwipe = jest.fn();
-    render(<DiscoveryCard profile={PROFILE} onSwipe={onSwipe} />);
-    const gesture = __getLastGesture();
-
-    arrastar(gesture, largura() * 0.5);
-    arrastar(gesture, largura() * 0.5); // novo arraste durante a saída é ignorado
-    expect(onSwipe).not.toHaveBeenCalled();
-    act(() => jest.advanceTimersByTime(SWIPE_EXIT_DURATION_MS));
-    expect(onSwipe).toHaveBeenCalledTimes(1);
-    expect(onSwipe).toHaveBeenCalledWith("like");
-  });
-
-  it("arrastar para a esquerda passa", () => {
-    jest.useFakeTimers();
-    const onSwipe = jest.fn();
-    render(<DiscoveryCard profile={PROFILE} onSwipe={onSwipe} />);
-    arrastar(__getLastGesture(), -largura() * 0.5);
-    act(() => jest.advanceTimersByTime(SWIPE_EXIT_DURATION_MS));
-    expect(onSwipe).toHaveBeenCalledWith("pass");
-  });
-
-  it("arraste curto volta ao centro sem acionar nada e o cartão continua arrastável", () => {
-    jest.useFakeTimers();
-    const onSwipe = jest.fn();
-    render(<DiscoveryCard profile={PROFILE} onSwipe={onSwipe} />);
-    const gesture = __getLastGesture();
-
-    arrastar(gesture, 20);
-    act(() => jest.advanceTimersByTime(1000));
-    expect(onSwipe).not.toHaveBeenCalled();
-
-    // Não ficou travado: o próximo arraste completo funciona.
-    arrastar(gesture, largura() * 0.5);
-    act(() => jest.advanceTimersByTime(SWIPE_EXIT_DURATION_MS));
-    expect(onSwipe).toHaveBeenCalledWith("like");
-  });
-
-  it("gesto cancelado (sem onEnd) não deixa o cartão preso nem dispara swipe", () => {
-    jest.useFakeTimers();
-    const onSwipe = jest.fn();
-    render(<DiscoveryCard profile={PROFILE} onSwipe={onSwipe} />);
-    const gesture = __getLastGesture();
-    act(() => {
-      gesture.handlers.onStart({});
-      gesture.handlers.onUpdate({ translationX: 60, translationY: 10 });
-      gesture.handlers.onFinalize({}, false);
-    });
-    act(() => jest.advanceTimersByTime(1000));
-    expect(onSwipe).not.toHaveBeenCalled();
-
-    arrastar(gesture, -largura() * 0.5);
-    act(() => jest.advanceTimersByTime(SWIPE_EXIT_DURATION_MS));
-    expect(onSwipe).toHaveBeenCalledWith("pass");
-  });
-});
-
-describe("DiscoveryCard — cartão de trás da pilha", () => {
-  it("não recebe toque, não tem gesto ativo e ignora ref.swipe", () => {
-    jest.useFakeTimers();
-    const onSwipe = jest.fn();
-    const ref = React.createRef();
-    render(<DiscoveryCard ref={ref} profile={PROFILE} depth={1} onSwipe={onSwipe} />);
-
-    const card = screen.getByTestId("discovery-card-1", { includeHiddenElements: true });
-    expect(card.props.pointerEvents).toBe("none");
-    expect(card.props.importantForAccessibility).toBe("no-hide-descendants");
-    expect(__getLastGesture().config.enabled).toBe(false);
-
-    act(() => ref.current.swipe("like"));
-    act(() => jest.advanceTimersByTime(SWIPE_EXIT_DURATION_MS));
-    expect(onSwipe).not.toHaveBeenCalled();
-    jest.useRealTimers();
-  });
-
-  it("mostra os dados completos do perfil (sem cartão vazio na troca)", () => {
-    render(<DiscoveryCard profile={PROFILE} depth={1} />);
-    expect(screen.getByTestId("discovery-name-1", { includeHiddenElements: true }).props.children.join("")).toBe("Juliana Ferraz, 26");
-    expect(screen.getByTestId("discovery-card-image-1", { includeHiddenElements: true }).props.source.uri).toBe(PROFILE.photo);
-  });
-
-  it("o topo tem gesto ativo e recebe toque", () => {
-    render(<DiscoveryCard profile={PROFILE} onSwipe={jest.fn()} />);
-    expect(screen.getByTestId("discovery-card").props.pointerEvents).toBe("auto");
-    expect(__getLastGesture().config.enabled).toBe(true);
   });
 });

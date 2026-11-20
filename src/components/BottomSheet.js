@@ -97,7 +97,8 @@ const createStyles = (colors) =>
       justifyContent: "flex-end",
     },
     backdrop: {
-      ...StyleSheet.absoluteFillObject,
+      // RN 0.88 só exporta absoluteFill (absoluteFillObject virou undefined).
+      ...StyleSheet.absoluteFill,
       backgroundColor: colors.overlay,
     },
     sheet: {
