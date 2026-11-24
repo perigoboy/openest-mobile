@@ -2,8 +2,21 @@ import React, { createContext, useState, useEffect, useContext } from 'react';
 import * as SecureStore from 'expo-secure-store';
 import api from '../services/api';
 import { unregisterPushNotificationsAsync } from '../services/notifications';
+import { classifyNetworkError } from '../services/networkErrors';
+import { getApiUrl } from '../config/apiUrl';
 
 const AuthContext = createContext({});
+
+// Servidor fora do alcance (IP errado, backend parado, outro Wi-Fi) não é bug
+// do app: vira um aviso discreto em dev, em vez do LogBox vermelho do
+// console.error. A tela mostra o Alert explicando o que verificar.
+function logAuthError(contexto, error) {
+  if (classifyNetworkError(error)) {
+    if (__DEV__) console.warn(`${contexto}: servidor inalcançável em ${getApiUrl() || '(sem EXPO_PUBLIC_API_URL)'} — ${error?.message}`);
+    return;
+  }
+  console.error(`${contexto}:`, error);
+}
 
 // Mock de desenvolvimento (FRONT-ONLY, sem backend).
 // Permite acessar todas as telas pelo fluxo normal de Login com:
@@ -85,7 +98,7 @@ export function AuthProvider({ children }) {
 
       setUser(userData);
     } catch (error) {
-      console.error('Erro no login:', error);
+      logAuthError('Erro no login', error);
       throw error;
     }
   }
@@ -112,7 +125,7 @@ export function AuthProvider({ children }) {
 
       setUser(userData);
     } catch (error) {
-      console.error('Erro no cadastro:', error);
+      logAuthError('Erro no cadastro', error);
       throw error;
     }
   }

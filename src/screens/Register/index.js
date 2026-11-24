@@ -8,6 +8,8 @@ import AuthLayout from '../../components/AuthLayout';
 import { useAuth } from '../../contexts/AuthContext';
 import { useTheme, useThemedStyles } from '../../contexts/ThemeContext';
 import { radius, spacing, typography } from '../../styles/theme';
+import { getServerUnreachableMessage } from '../../config/apiUrl';
+import { classifyNetworkError } from '../../services/networkErrors';
 
 export default function Register({ navigation }) {
   const { colors } = useTheme();
@@ -54,6 +56,10 @@ export default function Register({ navigation }) {
     } catch (error) {
       // O backend do cadastro responde erros na chave `error` (diferente do
       // login, que usa `message`) — ver userController.js.
+      if (classifyNetworkError(error)) {
+        Alert.alert('Sem conexão com o servidor', getServerUnreachableMessage());
+        return;
+      }
       const backendMessage = error?.response?.data?.error;
       Alert.alert('Erro no cadastro', backendMessage || 'Não foi possível realizar o cadastro. Tente novamente.');
     } finally {

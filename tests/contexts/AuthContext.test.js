@@ -135,6 +135,26 @@ describe('AuthContext — signIn', () => {
   });
 });
 
+describe('AuthContext — signIn sem servidor', () => {
+  it('Network Error vira console.warn (sem LogBox vermelho) e é repassado à tela', async () => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    api.post.mockRejectedValueOnce(Object.assign(new Error('Network Error'), { code: 'ERR_NETWORK', request: {} }));
+
+    renderProvider();
+    await waitFor(() => expect(screen.getByTestId('loading').props.children).toBe('false'));
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('btn-signin'));
+    });
+
+    expect(error).not.toHaveBeenCalledWith('Erro no login:', expect.anything());
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('servidor inalcançável'));
+    expect(screen.getByTestId('signed').props.children).toBe('false');
+    error.mockRestore();
+    warn.mockRestore();
+  });
+});
+
 describe('AuthContext — signUp', () => {
   it('realiza auto-login salvando token e user após cadastro com sucesso', async () => {
     const fakeUser = { id: 2, name: 'Bia', email: 'bia@test.com' };

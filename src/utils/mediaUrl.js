@@ -6,9 +6,11 @@
 // troca hosts locais (localhost, 127.0.0.1, 0.0.0.0, 10.0.2.2) pelo host da
 // API configurada em EXPO_PUBLIC_API_URL. URLs públicas (ex.: Cloudinary)
 // passam sem alteração.
+import { getApiUrl } from "../config/apiUrl";
+
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "0.0.0.0", "10.0.2.2"]);
 
-export function resolveMediaUrl(url, apiUrl = process.env.EXPO_PUBLIC_API_URL) {
+export function resolveMediaUrl(url, apiUrl = getApiUrl()) {
   if (typeof url !== "string" || !url.trim()) return null;
   const value = url.trim();
 

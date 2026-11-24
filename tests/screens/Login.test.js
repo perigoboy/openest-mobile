@@ -97,6 +97,39 @@ describe('Login — tratamento de erro', () => {
   });
 });
 
+describe('Login — servidor inalcançável', () => {
+  const ORIGINAL = process.env.EXPO_PUBLIC_API_URL;
+  afterEach(() => { process.env.EXPO_PUBLIC_API_URL = ORIGINAL; });
+
+  it('Network Error mostra o Alert com a URL da API e o que verificar', async () => {
+    process.env.EXPO_PUBLIC_API_URL = 'http://192.168.1.7:3000/';
+    const networkError = Object.assign(new Error('Network Error'), { code: 'ERR_NETWORK', request: {} });
+    mockSignIn.mockRejectedValueOnce(networkError);
+    renderLogin();
+    fireEvent.changeText(screen.getByTestId('input-email'), 'ana@test.com');
+    fireEvent.changeText(screen.getByTestId('input-password'), '123456');
+    fireEvent.press(screen.getByTestId('btn-submit'));
+    await waitFor(() => {
+      expect(Alert.alert).toHaveBeenCalledWith(
+        'Sem conexão com o servidor',
+        'Não foi possível conectar ao servidor (http://192.168.1.7:3000). Verifique se o backend está rodando na porta 3000 e se o celular está no mesmo Wi-Fi.'
+      );
+    });
+    expect(Alert.alert).not.toHaveBeenCalledWith('Erro no login', expect.anything());
+  });
+
+  it('senha errada (401) continua com a mensagem de credenciais', async () => {
+    mockSignIn.mockRejectedValueOnce({ response: { status: 401 } });
+    renderLogin();
+    fireEvent.changeText(screen.getByTestId('input-email'), 'ana@test.com');
+    fireEvent.changeText(screen.getByTestId('input-password'), 'errada');
+    fireEvent.press(screen.getByTestId('btn-submit'));
+    await waitFor(() => {
+      expect(Alert.alert).toHaveBeenCalledWith('Erro no login', 'Verifique suas credenciais e tente novamente.');
+    });
+  });
+});
+
 describe('Login — navegação', () => {
   it('navega para ForgotPassword ao clicar no link', () => {
     const { navigation } = renderLogin();

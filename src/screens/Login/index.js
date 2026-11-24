@@ -4,6 +4,8 @@ import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { Button, Input } from "../../components";
 import AuthLayout from "../../components/AuthLayout";
 import { useAuth } from "../../contexts/AuthContext";
+import { getServerUnreachableMessage } from "../../config/apiUrl";
+import { classifyNetworkError } from "../../services/networkErrors";
 import { useThemedStyles } from "../../contexts/ThemeContext";
 import { radius, spacing, typography } from "../../styles/theme";
 
@@ -24,7 +26,11 @@ export default function Login({ navigation }) {
     try {
       await signIn(email, password);
     } catch (error) {
-      Alert.alert("Erro no login", "Verifique suas credenciais e tente novamente.");
+      if (classifyNetworkError(error)) {
+        Alert.alert("Sem conexão com o servidor", getServerUnreachableMessage());
+      } else {
+        Alert.alert("Erro no login", "Verifique suas credenciais e tente novamente.");
+      }
     } finally {
       setSubmitting(false);
     }

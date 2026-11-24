@@ -227,7 +227,7 @@ describe('Register — tratamento de erro do backend', () => {
   });
 
   it('exibe mensagem genérica quando backend não manda mensagem', async () => {
-    mockSignUp.mockRejectedValueOnce(new Error('Network error'));
+    mockSignUp.mockRejectedValueOnce({ response: { status: 500, data: {} } });
 
     renderRegister();
     await fillValidForm();
@@ -238,6 +238,22 @@ describe('Register — tratamento de erro do backend', () => {
       expect(Alert.alert).toHaveBeenCalledWith(
         'Erro no cadastro',
         'Não foi possível realizar o cadastro. Tente novamente.'
+      );
+    });
+  });
+
+  it('servidor inalcançável (Network Error) explica o que verificar', async () => {
+    mockSignUp.mockRejectedValueOnce(new Error('Network Error'));
+
+    renderRegister();
+    await fillValidForm();
+    await pressButton('checkbox-terms');
+    await pressButton('btn-submit');
+
+    await waitFor(() => {
+      expect(Alert.alert).toHaveBeenCalledWith(
+        'Sem conexão com o servidor',
+        expect.stringContaining('Verifique se o backend está rodando na porta 3000')
       );
     });
   });

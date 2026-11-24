@@ -9,6 +9,7 @@
 // A conexão é aberta pelo RealtimeProvider logo após o login (passando o JWT
 // em `auth.token`) e fechada no logout.
 import { io } from "socket.io-client";
+import { getApiUrl } from "../config/apiUrl";
 
 export const SOCKET_EVENTS = {
   JOIN_CONVERSATION: "join_conversation",
@@ -40,7 +41,7 @@ export const SOCKET_ACK_TIMEOUT_MS = 8000;
 let socket = null;
 
 export function getSocketUrl() {
-  return process.env.EXPO_PUBLIC_API_URL || null;
+  return getApiUrl() || null;
 }
 
 // Cria a instância sob demanda, SEM conectar (autoConnect: false).

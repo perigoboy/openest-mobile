@@ -5,10 +5,14 @@ import {
   enqueueFailedRequest,
   hasNetworkErrorHandler,
 } from './networkErrors';
+import { getApiUrl } from '../config/apiUrl';
+
+// 10 s: sem resposta, desiste em vez de travar o login indefinidamente.
+export const API_TIMEOUT_MS = 10000;
 
 const api = axios.create({
-  baseURL: process.env.EXPO_PUBLIC_API_URL,
-  timeout: 10000,
+  baseURL: getApiUrl() || undefined,
+  timeout: API_TIMEOUT_MS,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -17,6 +21,8 @@ const api = axios.create({
 // Interceptor de requisição para injetar o Token JWT automaticamente
 api.interceptors.request.use(
   async (config) => {
+    // URL normalizada (sem barra final) vinda só de EXPO_PUBLIC_API_URL.
+    config.baseURL = getApiUrl() || config.baseURL;
     try {
       const token = await SecureStore.getItemAsync('user_token');
       if (token) {
