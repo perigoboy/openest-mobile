@@ -30,10 +30,13 @@ export const ANDROID_CHANNEL_ID = "default"; // o backend envia com channelId: "
 // limitado: `setNotificationChannelAsync` estoura NullPointerException e o push
 // remoto não existe. Detectamos o Expo Go para PULAR as chamadas nativas; o
 // banner in-app (estilo Instagram) assume o aviso enquanto se está no Expo Go.
+// `appOwnership` está depreciado no SDK 58 e pode vir null no Expo Go; o
+// `expoGoConfig` só existe dentro do Expo Go — os três juntos cobrem o caso.
 export function isExpoGo() {
   return (
+    Constants?.executionEnvironment === "storeClient" ||
     Constants?.appOwnership === "expo" ||
-    Constants?.executionEnvironment === "storeClient"
+    Constants?.expoGoConfig != null
   );
 }
 
@@ -116,6 +119,11 @@ export async function registerForPushNotificationsAsync() {
     // tocar no módulo nativo (que crasharia); o banner in-app cobre o aviso.
     if (isExpoGo()) return null;
 
+    // Sem projectId do EAS (`eas init`) não há push remoto: sai em silêncio
+    // ANTES de tocar no módulo nativo (canal/permissão/token).
+    const projectId = getProjectId();
+    if (!projectId) return null;
+
     await ensureAndroidChannelAsync();
     const granted = await ensurePermissionAsync();
     if (!granted) return null;
@@ -123,12 +131,6 @@ export async function registerForPushNotificationsAsync() {
     // Emuladores/simuladores não recebem push remoto (as notificações locais
     // continuam funcionando via socket).
     if (!Device.isDevice) return null;
-
-    const projectId = getProjectId();
-    if (!projectId) {
-      console.warn("[push] Sem expo.extra.eas.projectId no app.json — rode `eas init` para ativar o push remoto.");
-      return null;
-    }
 
     const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId });
     if (!token) return null;

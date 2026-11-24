@@ -2,7 +2,7 @@
 // Front — modal de "Agendar Encontro" (espelha o ScheduleModal do web).
 // Monta o payload { conversation_id, other_user_id, titulo, scheduled_at,
 // local, nota } e devolve via onSubmit; o Chat envia como [CONVITE_EVENTO].
-import React, { useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import {
   Modal,
   Platform,
@@ -13,7 +13,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import DateTimePicker from "@react-native-community/datetimepicker";
+import DateTimePicker, { DateTimePickerAndroid } from "@react-native-community/datetimepicker";
 import { Ionicons } from "@expo/vector-icons";
 import { radius, spacing, typography } from "../styles/theme";
 import { useTheme, useThemedStyles } from "../contexts/ThemeContext";
@@ -24,6 +24,19 @@ export function formatDateTimeLocal(date) {
   const pad = (n) => String(n).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
+
+// Junta o DIA de `day` com a HORA de `time` (segundos zerados).
+export function combineDateAndTime(day, time) {
+  const d = new Date(day);
+  d.setHours(time.getHours(), time.getMinutes(), 0, 0);
+  return d;
+}
+
+const startOfToday = () => {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d;
+};
 
 export function formatDateTimeLabel(date) {
   if (!(date instanceof Date)) return "Escolher data e hora";
@@ -37,16 +50,20 @@ export default function ScheduleModal({ visible, contactName, conversationId, ot
   const [date, setDate] = useState(null);
   const [local, setLocal] = useState("");
   const [nota, setNota] = useState("");
-  const [pickerMode, setPickerMode] = useState(null); // 'date' | 'time' | null
-  const [draftDate, setDraftDate] = useState(null);
+  // iOS: picker embutido com rascunho; Android usa o diálogo nativo imperativo.
+  const [iosPickerOpen, setIosPickerOpen] = useState(false);
+  const [iosDraft, setIosDraft] = useState(() => new Date());
+  const pickerBusy = useRef(false);
+  // Estável enquanto o modal está aberto (sem `new Date()` a cada render).
+  const minDate = useMemo(() => startOfToday(), [visible]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function reset() {
     setTitulo(`Encontro com ${contactName || "Usuário"}`);
     setDate(null);
     setLocal("");
     setNota("");
-    setPickerMode(null);
-    setDraftDate(null);
+    setIosPickerOpen(false);
+    pickerBusy.current = false;
   }
 
   function close() {
@@ -54,23 +71,52 @@ export default function ScheduleModal({ visible, contactName, conversationId, ot
     onClose?.();
   }
 
-  // Android mostra um picker por vez: data → hora.
-  function handlePickerChange(event, selected) {
-    if (event?.type === "dismissed") {
-      setPickerMode(null);
+  // Android: data → hora, cada uma num diálogo nativo aberto UMA vez por toque.
+  // (O componente declarativo reabria o diálogo a cada render — `value` com
+  // `new Date()` e `onChange` novo — e o dia voltava para hoje.)
+  function openAndroidPickers() {
+    if (pickerBusy.current) return;
+    pickerBusy.current = true;
+    const base = date || new Date();
+    const done = () => { pickerBusy.current = false; };
+
+    DateTimePickerAndroid.open({
+      value: base,
+      mode: "date",
+      minimumDate: minDate,
+      onValueChange: (_event, pickedDay) => {
+        if (!(pickedDay instanceof Date)) return done();
+        // Mantém o dia escolhido e parte da hora já escolhida (ou a atual).
+        const day = combineDateAndTime(pickedDay, base);
+        DateTimePickerAndroid.open({
+          value: day,
+          mode: "time",
+          is24Hour: true,
+          onValueChange: (_e, pickedTime) => {
+            if (pickedTime instanceof Date) setDate(combineDateAndTime(day, pickedTime));
+            done();
+          },
+          onDismiss: done,
+          onError: done,
+        });
+      },
+      onDismiss: done,
+      onError: done,
+    });
+  }
+
+  function openPicker() {
+    if (Platform.OS === "android") {
+      openAndroidPickers();
       return;
     }
-    if (pickerMode === "date") {
-      const base = selected || new Date();
-      setDraftDate(base);
-      setPickerMode("time");
-    } else if (pickerMode === "time") {
-      const d = new Date(draftDate || new Date());
-      const t = selected || new Date();
-      d.setHours(t.getHours(), t.getMinutes(), 0, 0);
-      setDate(d);
-      setPickerMode(null);
-    }
+    setIosDraft(date || new Date());
+    setIosPickerOpen(true);
+  }
+
+  function confirmIosPicker() {
+    setDate(iosDraft);
+    setIosPickerOpen(false);
   }
 
   function handleSubmit() {
@@ -122,7 +168,7 @@ export default function ScheduleModal({ visible, contactName, conversationId, ot
             <TouchableOpacity
               testID="schedule-pick-datetime"
               style={styles.input}
-              onPress={() => setPickerMode("date")}
+              onPress={openPicker}
               accessibilityRole="button"
               accessibilityLabel="Escolher data e hora do encontro"
             >
@@ -167,16 +213,29 @@ export default function ScheduleModal({ visible, contactName, conversationId, ot
             </TouchableOpacity>
           </ScrollView>
 
-          {pickerMode ? (
-            <DateTimePicker
-              testID="schedule-datetimepicker"
-              value={draftDate || date || new Date()}
-              mode={pickerMode}
-              is24Hour
-              minimumDate={pickerMode === "date" ? new Date() : undefined}
-              display={Platform.OS === "ios" ? "spinner" : "default"}
-              onChange={handlePickerChange}
-            />
+          {iosPickerOpen ? (
+            <View testID="schedule-ios-picker">
+              <DateTimePicker
+                testID="schedule-datetimepicker"
+                value={iosDraft}
+                mode="datetime"
+                display="spinner"
+                minimumDate={minDate}
+                onValueChange={(_event, selected) => {
+                  if (selected instanceof Date) setIosDraft(selected);
+                }}
+                onDismiss={() => setIosPickerOpen(false)}
+              />
+              <TouchableOpacity
+                testID="schedule-picker-confirm"
+                style={styles.pickerConfirm}
+                onPress={confirmIosPicker}
+                accessibilityRole="button"
+                accessibilityLabel="Confirmar data e hora"
+              >
+                <Text style={styles.pickerConfirmText}>Confirmar</Text>
+              </TouchableOpacity>
+            </View>
           ) : null}
         </View>
       </View>
@@ -222,5 +281,7 @@ const createStyles = (colors) =>
     justifyContent: "center",
   },
   submitDisabled: { opacity: 0.5 },
+  pickerConfirm: { alignSelf: "flex-end", paddingVertical: spacing.sm, paddingHorizontal: spacing.md },
+  pickerConfirmText: { ...typography.body, color: colors.primaryLight, fontWeight: "700" },
   submitText: { ...typography.h3, color: colors.white },
 });

@@ -108,12 +108,15 @@ describe("registerForPushNotificationsAsync", () => {
     expect(Notifications.getExpoPushTokenAsync).not.toHaveBeenCalled();
   });
 
-  it("sem projectId do EAS avisa e segue sem push", async () => {
+  it("sem projectId do EAS sai em silêncio, sem tocar no módulo nativo", async () => {
     Constants.expoConfig = {};
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
 
     await expect(registerForPushNotificationsAsync()).resolves.toBeNull();
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("eas init"));
+    expect(warn).not.toHaveBeenCalled();
+    expect(Notifications.setNotificationChannelAsync).not.toHaveBeenCalled();
+    expect(Notifications.getPermissionsAsync).not.toHaveBeenCalled();
+    expect(Notifications.getExpoPushTokenAsync).not.toHaveBeenCalled();
     warn.mockRestore();
   });
 

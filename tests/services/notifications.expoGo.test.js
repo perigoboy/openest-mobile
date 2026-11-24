@@ -37,6 +37,18 @@ describe("bypass do Expo Go (Front-2)", () => {
     expect(isExpoGo()).toBe(true);
   });
 
+  it("isExpoGo() detecta o Expo Go do SDK 58 (appOwnership null, só expoGoConfig)", () => {
+    const Constants = require("expo-constants").default;
+    const salvo = { ...Constants };
+    Object.assign(Constants, { appOwnership: null, executionEnvironment: undefined, expoGoConfig: { sdkVersion: "58.0.0" } });
+    try {
+      expect(isExpoGo()).toBe(true);
+    } finally {
+      Object.assign(Constants, salvo);
+      delete Constants.expoGoConfig;
+    }
+  });
+
   it("não cria o canal Android nativo (evita o NullPointerException)", async () => {
     await ensureAndroidChannelAsync();
     expect(Notifications.setNotificationChannelAsync).not.toHaveBeenCalled();

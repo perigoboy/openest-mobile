@@ -20,7 +20,7 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import {
   Animated,
-  ImageBackground,
+  Image,
   PanResponder,
   StyleSheet,
   Text,
@@ -210,13 +210,14 @@ const DiscoveryCard = forwardRef(function DiscoveryCard(
         },
       ]}
     >
-      <ImageBackground
-        testID="discovery-card-image"
-        source={{ uri: profile.photo }}
-        imageStyle={styles.image}
-        resizeMode="cover"
-        style={styles.fill}
-      >
+      {/* View + Image em vez do ImageBackground (depreciado no RN 0.88). */}
+      <View style={styles.fill}>
+        <Image
+          testID="discovery-card-image"
+          source={{ uri: profile.photo }}
+          resizeMode="cover"
+          style={[StyleSheet.absoluteFill, styles.image]}
+        />
         <LinearGradient
           colors={["rgba(0,0,0,0.35)", "transparent"]}
           style={styles.topShade}
@@ -302,7 +303,7 @@ const DiscoveryCard = forwardRef(function DiscoveryCard(
             </Text>
           ) : null}
         </View>
-      </ImageBackground>
+      </View>
     </Animated.View>
   );
 });
