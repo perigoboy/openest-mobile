@@ -36,7 +36,9 @@ jest.mock("../../../src/services/discovery", () => ({
   avatarFallback: jest.fn(() => "fallback.png"),
 }));
 jest.mock("../../../src/services/interactions", () => ({
+  ...jest.requireActual("../../../src/services/interactions"),
   likeProfile: jest.fn(),
+  passProfile: jest.fn().mockResolvedValue({}),
 }));
 jest.mock("../../../src/services/moderation", () => ({
   submitReport: jest.fn(),
@@ -55,7 +57,8 @@ jest.mock("../../../src/services/userLocation", () => ({
 // Mock do componente DiscoveryCard para facilitar o disparo dos botões
 jest.mock("../../../src/components/DiscoveryCard", () => {
   const { View, TouchableOpacity } = require("react-native");
-  return ({ profile, onSwipe, onReportPress, onBlockPress }) => (
+  // Só o topo da pilha (depth 0) é interativo; os de trás não interessam aqui.
+  return ({ profile, onSwipe, onReportPress, onBlockPress, depth = 0 }) => depth > 0 ? null : (
     <View testID="mock-discovery-card">
       <TouchableOpacity testID="btn-like-mock" onPress={() => onSwipe("like")} />
       <TouchableOpacity testID="btn-report-mock" onPress={onReportPress} />
