@@ -684,11 +684,16 @@ describe("Chat — foto de visualização única", () => {
     );
     expect(screen.getByText("segredo")).toBeTruthy();
 
-    // Bloqueia print de tela enquanto a foto está aberta.
-    expect(require("expo-screen-capture").usePreventScreenCapture).toHaveBeenCalled();
+    // Bloqueia print de tela enquanto a foto está aberta (chave própria)...
+    const capture = require("expo-screen-capture");
+    await waitFor(() => expect(capture.preventScreenCaptureAsync).toHaveBeenCalledWith("view-once"));
 
-    fireEvent.press(screen.getByTestId("view-once-viewer-close"));
+    // ...e libera ao fechar (sem deixar a tela preta para gravar/espelhar).
+    await act(async () => {
+      fireEvent.press(screen.getByTestId("view-once-viewer-close"));
+    });
     expect(screen.queryByTestId("view-once-viewer")).toBeNull();
+    await waitFor(() => expect(capture.allowScreenCaptureAsync).toHaveBeenCalledWith("view-once"));
   });
 
   it("já aberta: mostra 'Aberta' e o toque fica desativado", () => {

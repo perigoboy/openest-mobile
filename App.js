@@ -15,6 +15,7 @@ import InAppNotificationBanner from "./src/components/InAppNotificationBanner";
 import { AuthProvider } from "./src/contexts/AuthContext";
 import { RealtimeProvider } from "./src/contexts/RealtimeContext";
 import { configureNotificationHandler, isExpoGo } from "./src/services/notifications";
+import { installScreenCaptureGuard } from "./src/services/screenCapture";
 import { ThemeProvider, useTheme } from "./src/contexts/ThemeContext";
 
 // T051 — mantém a SplashScreen nativa até o AuthContext decidir a rota
@@ -32,6 +33,10 @@ if (!isExpoGo()) {
 // T048 — decide se uma notificação recebida com o app aberto aparece
 // (não aparece se a conversa dela já estiver aberta na tela).
 configureNotificationHandler();
+
+// Libera a captura de tela ao abrir/voltar ao app: um bloqueio (FLAG_SECURE)
+// que sobrou de um reload no Expo Go deixava a tela PRETA ao gravar/espelhar.
+installScreenCaptureGuard();
 
 // Tema do React Navigation acompanha o tema do app: sem "flash" branco
 // entre telas no modo escuro, nem fundo preto no modo claro.

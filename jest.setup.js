@@ -30,6 +30,7 @@ jest.mock('expo-screen-capture', () => ({
   usePreventScreenCapture: jest.fn(),
   preventScreenCaptureAsync: jest.fn(() => Promise.resolve()),
   allowScreenCaptureAsync: jest.fn(() => Promise.resolve()),
+  isAvailableAsync: jest.fn(() => Promise.resolve(true)),
 }));
 
 // -------------------------------------------------------------

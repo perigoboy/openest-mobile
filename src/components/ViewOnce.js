@@ -10,7 +10,7 @@ import React, { useState } from "react";
 import { ActivityIndicator, Image, Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { usePreventScreenCapture } from "expo-screen-capture";
+import { useProtectedScreen } from "../services/screenCapture";
 import { useThemedStyles } from "../contexts/ThemeContext";
 import { spacing, typography } from "../styles/theme";
 
@@ -61,7 +61,8 @@ export function ViewOnceViewer({ visible, url, caption, onClose }) {
 // Só existe enquanto a foto está na tela → o bloqueio de captura dura
 // exatamente o tempo da visualização.
 function SecureViewer({ url, caption, onClose }) {
-  usePreventScreenCapture();
+  // Bloqueio com chave própria, liberado ao fechar (ver services/screenCapture).
+  useProtectedScreen();
   const insets = useSafeAreaInsets();
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
