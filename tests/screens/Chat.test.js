@@ -8,16 +8,23 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-
 import Chat from "../../src/screens/Chat";
 import { ToastProvider } from "../../src/components";
 import { useChat } from "../../src/hooks/useChat";
-import { findConversationContact, findConversationWithUser } from "../../src/services/conversations";
+import {
+  fetchConversationProfile,
+  findConversationContact,
+  findConversationWithUser,
+} from "../../src/services/conversations";
 import { blockUser } from "../../src/services/block";
+import { unmatch } from "../../src/services/match";
 import { getActiveConversation, clearActiveConversation } from "../../src/services/activeConversation";
 
 jest.mock("../../src/hooks/useChat", () => ({ useChat: jest.fn() }));
 jest.mock("../../src/services/conversations", () => ({
+  fetchConversationProfile: jest.fn(),
   findConversationContact: jest.fn(),
   findConversationWithUser: jest.fn(),
 }));
 jest.mock("../../src/services/block", () => ({ blockUser: jest.fn() }));
+jest.mock("../../src/services/match", () => ({ unmatch: jest.fn() }));
 jest.mock("../../src/contexts/AuthContext", () => ({
   useAuth: () => ({ user: { id: "me" } }),
 }));
@@ -322,9 +329,9 @@ describe("Chat — navegação e contato", () => {
     expect(useChat).toHaveBeenLastCalledWith("2", "me");
   });
 
-  it("bloqueia usando o id do contato", async () => {
-    blockUser.mockResolvedValue({});
-    renderChat();
+  it("bloquear encerra a conversa de verdade (rota de desfazer match)", async () => {
+    unmatch.mockResolvedValue({ success: true });
+    const { navigation } = renderChat();
 
     // ⋮ abre a gaveta do contato; "Bloquear" pede confirmação nativa.
     fireEvent.press(screen.getByTestId("chat-options-button"));
@@ -334,7 +341,61 @@ describe("Chat — navegação e contato", () => {
       await buttons.find((b) => b.text === "Bloquear").onPress();
     });
 
+    // Antes só gravava "passar" e a conversa continuava aberta dos dois lados.
+    expect(unmatch).toHaveBeenCalledWith(17);
+    expect(blockUser).not.toHaveBeenCalled();
+    expect(navigation.navigate).toHaveBeenCalledWith("Matches");
+  });
+
+  it("sem conversa (só o perfil): bloquear usa o id do contato", async () => {
+    blockUser.mockResolvedValue({});
+    renderChat({ contact: { id: "u2", name: "Ana Lima" } });
+
+    fireEvent.press(screen.getByTestId("chat-options-button"));
+    fireEvent.press(screen.getByTestId("contact-action-block"));
+    const [, , buttons] = Alert.alert.mock.calls.at(-1);
+    await act(async () => {
+      await buttons.find((b) => b.text === "Bloquear").onPress();
+    });
+
     expect(blockUser).toHaveBeenCalledWith("u2");
+    expect(unmatch).not.toHaveBeenCalled();
+  });
+});
+
+describe("Chat — Ver foto de perfil (Stories)", () => {
+  it("é a 1ª opção do contato e abre as fotos em tela cheia", async () => {
+    fetchConversationProfile.mockResolvedValue({
+      id: "u2",
+      name: "Ana Lima",
+      relationship_label: "Casal",
+      photos: ["https://cdn.test/a.jpg", "https://cdn.test/b.jpg"],
+      foto_url: "https://cdn.test/a.jpg",
+    });
+    renderChat();
+
+    // Tocar no cabeçalho (foto + nome) abre as opções do contato.
+    fireEvent.press(screen.getByTestId("chat-contact-button"));
+    const opcoes = screen.getAllByTestId(/^contact-action-/).map((el) => el.props.testID);
+    expect(opcoes[0]).toBe("contact-action-photos");
+    expect(screen.getByText("Ver foto de perfil")).toBeTruthy();
+
+    fireEvent.press(screen.getByTestId("contact-action-photos"));
+    expect(await screen.findByTestId("profile-stories-modal")).toBeTruthy();
+    expect(await screen.findAllByTestId("stories-bar")).toHaveLength(2);
+    expect(fetchConversationProfile).toHaveBeenCalledWith(17);
+
+    fireEvent.press(screen.getByTestId("stories-close"));
+    expect(screen.queryByTestId("profile-stories-modal")).toBeNull();
+  });
+
+  it("sem fotos no perfil: aviso claro dentro do modal", async () => {
+    fetchConversationProfile.mockResolvedValue({ id: "u2", name: "Ana Lima", photos: [], foto_url: null });
+    renderChat();
+
+    fireEvent.press(screen.getByTestId("chat-options-button"));
+    fireEvent.press(screen.getByTestId("contact-action-photos"));
+    expect(await screen.findByText("Ana Lima ainda não adicionou fotos")).toBeTruthy();
   });
 });
 

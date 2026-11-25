@@ -33,11 +33,13 @@ import { ViewOnceCard, ViewOnceViewer } from "../../components/ViewOnce";
 import ChatWallpaper from "../../components/ChatWallpaper";
 import GifPickerModal from "../../components/GifPickerModal";
 import ScheduleModal from "../../components/ScheduleModal";
+import ProfileStoriesModal from "../../components/ProfileStoriesModal";
 import InviteCard from "../../components/InviteCard";
 import MeetingCard from "../../components/MeetingCard";
 import { radius, spacing, typography } from "../../styles/theme";
 import { useTheme, useThemedStyles } from "../../contexts/ThemeContext";
 import { blockUser } from "../../services/block";
+import { unmatch } from "../../services/match";
 import { findConversationContact, findConversationWithUser } from "../../services/conversations";
 import { pickImage } from "../../services/imageSource";
 import {
@@ -382,6 +384,7 @@ export default function Chat({ navigation, route }) {
   const [gifOpen, setGifOpen] = useState(false);
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [contactSheetOpen, setContactSheetOpen] = useState(false);
+  const [storiesOpen, setStoriesOpen] = useState(false);
   const [actionMessage, setActionMessage] = useState(null);
   const [previewAsset, setPreviewAsset] = useState(null);
   const [viewer, setViewer] = useState(null); // { url, caption }
@@ -676,7 +679,11 @@ export default function Chat({ navigation, route }) {
           style: "destructive",
           onPress: async () => {
             try {
-              await blockUser(contactId);
+              // Com a conversa conhecida, bloquear a encerra de verdade para os
+              // dois (a API também grava o "passar"). Antes só gravava o passar
+              // e a conversa continuava aberta dos dois lados.
+              if (conversationId != null) await unmatch(conversationId);
+              else await blockUser(contactId);
               Alert.alert("Usuário bloqueado", "A conversa foi encerrada.");
               navigation?.navigate?.("Matches");
             } catch (err) {
@@ -700,7 +707,25 @@ export default function Chat({ navigation, route }) {
     { key: "schedule", testID: "attachment-schedule", label: "Agendar encontro", icon: "calendar-outline", onPress: () => setScheduleOpen(true) },
   ];
 
+  // "Ver foto de perfil": abre depois que a gaveta termina de fechar (no iOS
+  // um Modal não abre enquanto outro ainda está saindo).
+  function openProfilePhotos() {
+    if (conversationId == null) {
+      toast.show("Aguarde a conversa terminar de carregar.", { type: "info" });
+      return;
+    }
+    setTimeout(() => setStoriesOpen(true), SHEET_CLOSE_DELAY_MS);
+  }
+
   const contactOptions = [
+    {
+      key: "photos",
+      testID: "contact-action-photos",
+      label: "Ver foto de perfil",
+      description: `Todas as fotos de ${contactName}`,
+      icon: "images-outline",
+      onPress: openProfilePhotos,
+    },
     { key: "schedule", testID: "contact-action-schedule", label: "Agendar encontro", icon: "calendar-outline", onPress: () => setScheduleOpen(true) },
     { key: "block", testID: "contact-action-block", label: `Bloquear ${contactName}`, icon: "ban-outline", destructive: true, onPress: confirmBlockUser },
   ];
@@ -997,6 +1022,13 @@ export default function Chat({ navigation, route }) {
         otherUserId={contactId}
         onClose={() => setScheduleOpen(false)}
         onSubmit={handleScheduleSubmit}
+      />
+      <ProfileStoriesModal
+        visible={storiesOpen}
+        conversationId={conversationId}
+        contactName={contactName}
+        contactPhoto={contactPhoto}
+        onClose={() => setStoriesOpen(false)}
       />
     </SafeAreaView>
   );
