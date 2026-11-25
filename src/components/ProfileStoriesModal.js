@@ -4,6 +4,13 @@
 //   • toque no lado esquerdo → foto anterior; no direito → próxima;
 //   • segurar (onPressIn) pausa; soltar (onPressOut) retoma — sem trocar;
 //   • 1 foto: uma barra cheia e parada; sem fotos: aviso com as iniciais.
+//
+// Formato recomendado de stories: área 9:16 (ex.: 1080×1920) logo abaixo da
+// barra de status. A foto aparece INTEIRA dentro dela, sem zoom nem corte
+// (antes ela cobria a tela toda e, num celular alto, perdia ~40% da largura).
+// O que sobra ganha a própria foto desfocada e escurecida ao fundo, como o
+// Instagram faz com fotos que não são 9:16.
+//
 // As fotos vêm da API na hora de abrir (GET /api/conversas/:id/perfil).
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -17,8 +24,10 @@ import {
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Avatar from "./Avatar";
 import { useTheme } from "../contexts/ThemeContext";
@@ -26,9 +35,44 @@ import { fetchConversationProfile } from "../services/conversations";
 import { radius, spacing, typography } from "../styles/theme";
 
 export const STORY_DURATION_MS = 4500;
+// Proporção recomendada para stories (largura / altura).
+export const STORY_ASPECT = 9 / 16;
 // Até isso é um toque (troca de foto); mais que isso é "segurar para ver".
 const HOLD_DELAY_MS = 250;
+const PHOTO_RADIUS = 14;
+// O fundo desfocado é decodificado em 1/4 do tamanho e ampliado: o visual é
+// o mesmo e o celular tem bem menos imagem para desfocar.
+const BACKDROP_SCALE = 4;
 const WHITE = "#FFFFFF";
+
+// Avatar gerado (ui-avatars) não é foto da pessoa.
+const fotoReal = (url) => (url && !/ui-avatars\.com/i.test(url) ? url : null);
+
+// Área do story (9:16) dentro da tela, abaixo da barra de status: a largura
+// toda num celular alto; em telas mais baixas (ou tablets), a maior área
+// 9:16 que cabe, centralizada.
+export function storyFrame({ width, height }, insets = {}) {
+  const top = insets.top || 0;
+  const disponivelW = Math.max(0, width - (insets.left || 0) - (insets.right || 0));
+  const disponivelH = Math.max(0, height - top - (insets.bottom || 0));
+  const w = Math.min(disponivelW, disponivelH * STORY_ASPECT);
+  const h = w / STORY_ASPECT;
+  return { left: (width - w) / 2, top, width: w, height: h };
+}
+
+// Maior tamanho em que a foto cabe INTEIRA na área (sem corte), centralizada.
+export function fitContain(frame, size) {
+  if (!frame || !size || !(size.width > 0) || !(size.height > 0)) return null;
+  const escala = Math.min(frame.width / size.width, frame.height / size.height);
+  const width = size.width * escala;
+  const height = size.height * escala;
+  return {
+    left: (frame.width - width) / 2,
+    top: (frame.height - height) / 2,
+    width,
+    height,
+  };
+}
 
 export default function ProfileStoriesModal({ visible, ...props }) {
   // Monta só aberto: cada abertura começa na 1ª foto e busca o perfil de novo.
@@ -36,14 +80,44 @@ export default function ProfileStoriesModal({ visible, ...props }) {
   return <StoriesViewer {...props} />;
 }
 
+// Foto desfocada e escurecida ocupando a tela inteira (atrás da área 9:16).
+function Backdrop({ uri, width, height }) {
+  const w = Math.ceil(width / BACKDROP_SCALE);
+  const h = Math.ceil(height / BACKDROP_SCALE);
+  return (
+    <View style={StyleSheet.absoluteFill} pointerEvents="none" testID="stories-backdrop">
+      {uri ? (
+        <Image
+          source={{ uri }}
+          resizeMode="cover"
+          resizeMethod="resize"
+          blurRadius={6}
+          style={{
+            position: "absolute",
+            width: w,
+            height: h,
+            left: (width - w) / 2,
+            top: (height - h) / 2,
+            transform: [{ scale: BACKDROP_SCALE }],
+          }}
+        />
+      ) : null}
+      <View style={[StyleSheet.absoluteFill, styles.backdropDim]} />
+    </View>
+  );
+}
+
 function StoriesViewer({ conversationId, contactName, contactPhoto, onClose, durationMs = STORY_DURATION_MS }) {
   const insets = useSafeAreaInsets();
+  const janela = useWindowDimensions();
   const { colors } = useTheme();
-  const [state, setState] = useState({ status: "loading", profile: null });
+  const [area, setArea] = useState(null); // tamanho real do modal (onLayout)
+  const [state, setState] = useState({ status: "loading", profile: null, gone: false });
   const [attempt, setAttempt] = useState(0);
   const [index, setIndex] = useState(0);
   const [loaded, setLoaded] = useState({}); // { [url]: true } — carregou (ou falhou)
   const [failed, setFailed] = useState({});
+  const [sizes, setSizes] = useState({}); // { [url]: { width, height } } da foto original
   const [holding, setHolding] = useState(false);
   const progress = useRef(new Animated.Value(0)).current;
   // Onde a barra parou ao segurar, e de qual foto (trocar de foto zera).
@@ -53,11 +127,12 @@ function StoriesViewer({ conversationId, contactName, contactPhoto, onClose, dur
     let cancelled = false;
     fetchConversationProfile(conversationId)
       .then((profile) => {
-        if (!cancelled) setState({ status: "ready", profile });
+        if (!cancelled) setState({ status: "ready", profile, gone: false });
       })
       .catch((error) => {
         console.error("Erro ao carregar as fotos do perfil:", error?.message || error);
-        if (!cancelled) setState({ status: "error", profile: null });
+        // 404: a conversa/match não existe mais (ex.: o outro lado desfez).
+        if (!cancelled) setState({ status: "error", profile: null, gone: error?.response?.status === 404 });
       });
     return () => {
       cancelled = true;
@@ -70,7 +145,11 @@ function StoriesViewer({ conversationId, contactName, contactPhoto, onClose, dur
   const total = photos.length;
   const current = total ? Math.min(index, total - 1) : 0;
   const many = total > 1;
-  const running = many && !holding && !!loaded[photos[current]];
+  const currentUrl = photos[current];
+  const running = many && !holding && !!loaded[currentUrl];
+
+  const tela = area || janela;
+  const frame = storyFrame(tela, insets);
 
   // Barra ativa: anda só com a foto carregada e sem dedo na tela; ao soltar,
   // continua de onde parou.
@@ -105,32 +184,44 @@ function StoriesViewer({ conversationId, contactName, contactPhoto, onClose, dur
     [many, total, progress]
   );
 
-  const markLoaded = (url, error = false) => {
+  const markLoaded = (url, event) => {
+    const original = event?.nativeEvent?.source;
+    if (original?.width > 0 && original?.height > 0) {
+      setSizes((prev) => (prev[url] ? prev : { ...prev, [url]: { width: original.width, height: original.height } }));
+    }
     setLoaded((prev) => (prev[url] ? prev : { ...prev, [url]: true }));
-    if (error) setFailed((prev) => ({ ...prev, [url]: true }));
+  };
+  const markFailed = (url) => {
+    setFailed((prev) => (prev[url] ? prev : { ...prev, [url]: true }));
+    setLoaded((prev) => (prev[url] ? prev : { ...prev, [url]: true })); // a barra segue
   };
 
   const retry = () => {
-    setState({ status: "loading", profile: null });
+    setState({ status: "loading", profile: null, gone: false });
     setAttempt((n) => n + 1);
   };
 
   const relationship = profile?.relationship_label || null;
-  const avatarUri = profile?.foto_url || contactPhoto || null;
+  const avatarUri = fotoReal(profile?.foto_url) || fotoReal(contactPhoto);
   const fill = progress.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] });
 
+  let backdropUri = null;
   let body;
   if (state.status === "loading") {
+    backdropUri = fotoReal(contactPhoto);
     body = (
       <View style={styles.center} testID="stories-loading">
-        {contactPhoto ? (
-          <Image source={{ uri: contactPhoto }} style={[StyleSheet.absoluteFill, styles.dim]} resizeMode="cover" blurRadius={8} />
-        ) : null}
         <ActivityIndicator size="large" color={WHITE} />
       </View>
     );
   } else if (state.status === "error") {
-    body = (
+    body = state.gone ? (
+      <View style={styles.center} testID="stories-gone">
+        <Ionicons name="person-remove-outline" size={44} color="rgba(255,255,255,0.85)" />
+        <Text style={styles.emptyTitle}>Este perfil não está mais disponível</Text>
+        <Text style={styles.emptyText}>A conversa pode ter sido encerrada.</Text>
+      </View>
+    ) : (
       <View style={styles.center} testID="stories-error">
         <Ionicons name="cloud-offline-outline" size={44} color="rgba(255,255,255,0.85)" />
         <Text style={styles.emptyTitle}>Não foi possível carregar as fotos</Text>
@@ -155,36 +246,51 @@ function StoriesViewer({ conversationId, contactName, contactPhoto, onClose, dur
       </View>
     );
   } else {
+    backdropUri = failed[currentUrl] ? null : currentUrl;
     body = (
       <View style={StyleSheet.absoluteFill}>
-        {photos.map((url, i) => {
-          const active = i === current;
-          if (failed[url]) {
+        {/* Área 9:16 com a foto inteira (sem zoom); as outras ficam prontas, invisíveis. */}
+        <View
+          style={[styles.frame, { left: frame.left, top: frame.top, width: frame.width, height: frame.height }]}
+          pointerEvents="none"
+          testID="stories-frame"
+        >
+          {photos.map((url, i) => {
+            const active = i === current;
+            const opacity = { opacity: active ? 1 : 0 };
+            if (failed[url]) {
+              return (
+                <View
+                  key={url}
+                  style={[StyleSheet.absoluteFill, styles.center, opacity]}
+                  testID={active ? "stories-photo-failed" : undefined}
+                >
+                  <Avatar name={name} size={112} />
+                </View>
+              );
+            }
+            // Sabendo o tamanho original, a caixa tem a proporção exata da foto
+            // (cantos arredondados na própria foto); antes disso, "contain".
+            const fit = fitContain(frame, sizes[url]);
             return (
-              <View
+              <Image
                 key={url}
-                style={[StyleSheet.absoluteFill, styles.center, { opacity: active ? 1 : 0 }]}
-                testID={active ? "stories-photo-failed" : undefined}
-              >
-                <Avatar name={name} size={112} />
-              </View>
+                testID={active ? "stories-photo" : undefined}
+                source={{ uri: url }}
+                style={[
+                  fit ? { position: "absolute", ...fit, borderRadius: PHOTO_RADIUS } : StyleSheet.absoluteFill,
+                  opacity,
+                ]}
+                resizeMode={fit ? "cover" : "contain"}
+                onLoad={(event) => markLoaded(url, event)}
+                onError={() => markFailed(url)}
+                accessible={active}
+                accessibilityLabel={active ? `Foto ${i + 1} de ${total} de ${name}` : undefined}
+                importantForAccessibility={active ? "yes" : "no-hide-descendants"}
+              />
             );
-          }
-          return (
-            <Image
-              key={url}
-              testID={active ? "stories-photo" : undefined}
-              source={{ uri: url }}
-              style={[StyleSheet.absoluteFill, { opacity: active ? 1 : 0 }]}
-              resizeMode="cover"
-              onLoad={() => markLoaded(url)}
-              onError={() => markLoaded(url, true)}
-              accessible={active}
-              accessibilityLabel={active ? `Foto ${i + 1} de ${total} de ${name}` : undefined}
-              importantForAccessibility={active ? "yes" : "no-hide-descendants"}
-            />
-          );
-        })}
+          })}
+        </View>
 
         {/* Metades da tela: tocar troca; segurar pausa (sem trocar). */}
         <View style={styles.zones}>
@@ -216,19 +322,35 @@ function StoriesViewer({ conversationId, contactName, contactPhoto, onClose, dur
   }
 
   return (
-    <Modal visible animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+    <Modal visible animationType="fade" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
       <StatusBar barStyle="light-content" backgroundColor="transparent" translucent />
       <View
         style={styles.root}
         testID="profile-stories-modal"
         accessibilityViewIsModal
         accessibilityValue={total ? { min: 1, max: total, now: current + 1 } : undefined}
+        onLayout={(event) => {
+          const { width, height } = event.nativeEvent.layout;
+          if (width > 0 && height > 0 && (width !== area?.width || height !== area?.height)) {
+            setArea({ width, height });
+          }
+        }}
       >
+        <Backdrop uri={backdropUri} width={tela.width} height={tela.height} />
         {body}
 
-        {/* Topo sobreposto: barrinhas + avatar, nome, formato e fechar. */}
-        <View style={[styles.top, { paddingTop: insets.top + spacing.sm }]} pointerEvents="box-none">
-          <View style={styles.shade} pointerEvents="none" />
+        {/* Degradê no topo: barrinhas e textos legíveis sobre qualquer foto. */}
+        <LinearGradient
+          colors={["rgba(0,0,0,0.62)", "rgba(0,0,0,0.28)", "rgba(0,0,0,0)"]}
+          style={[styles.topShade, { height: insets.top + 128 }]}
+          pointerEvents="none"
+        />
+
+        {/* Topo da área 9:16: barrinhas + avatar, nome, formato e fechar. */}
+        <View
+          style={[styles.top, { left: frame.left, width: frame.width, paddingTop: frame.top + spacing.sm }]}
+          pointerEvents="box-none"
+        >
           {total > 0 ? (
             <View style={styles.bars} testID="stories-bars" pointerEvents="none">
               {photos.map((url, i) => {
@@ -255,7 +377,7 @@ function StoriesViewer({ conversationId, contactName, contactPhoto, onClose, dur
               {relationship ? (
                 <View style={[styles.badge, { backgroundColor: colors.primary }]} testID="stories-relationship">
                   <Ionicons name="people-outline" size={12} color={WHITE} />
-                  <Text style={styles.badgeText}>{relationship}</Text>
+                  <Text style={styles.badgeText} numberOfLines={1}>{relationship}</Text>
                 </View>
               ) : null}
             </View>
@@ -282,6 +404,9 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: "#000000",
   },
+  backdropDim: {
+    backgroundColor: "rgba(0, 0, 0, 0.55)",
+  },
   center: {
     flex: 1,
     alignItems: "center",
@@ -289,8 +414,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     rowGap: spacing.sm,
   },
-  dim: {
-    opacity: 0.35,
+  frame: {
+    position: "absolute",
   },
   zones: {
     ...StyleSheet.absoluteFill,
@@ -299,17 +424,16 @@ const styles = StyleSheet.create({
   zone: {
     flex: 1,
   },
-  top: {
+  topShade: {
     position: "absolute",
     top: 0,
     left: 0,
     right: 0,
-    paddingHorizontal: spacing.sm,
-    paddingBottom: spacing.md,
   },
-  shade: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: "rgba(0, 0, 0, 0.28)",
+  top: {
+    position: "absolute",
+    top: 0,
+    paddingHorizontal: spacing.sm,
   },
   bars: {
     flexDirection: "row",
@@ -362,6 +486,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
     paddingVertical: 3,
     borderRadius: radius.pill,
+    flexShrink: 0,
   },
   badgeText: {
     ...typography.caption,

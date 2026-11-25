@@ -4,8 +4,14 @@
 // Não misture com timers reais neste arquivo: trocar de falso para real entre
 // testes deixava a espera da Testing Library (findBy/waitFor) presa num laço.
 import React from "react";
+import { Image, Modal, StyleSheet } from "react-native";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
-import ProfileStoriesModal, { STORY_DURATION_MS } from "../../src/components/ProfileStoriesModal";
+import ProfileStoriesModal, {
+  STORY_ASPECT,
+  STORY_DURATION_MS,
+  fitContain,
+  storyFrame,
+} from "../../src/components/ProfileStoriesModal";
 import { ThemeProvider } from "../../src/contexts/ThemeContext";
 import { fetchConversationProfile } from "../../src/services/conversations";
 
@@ -187,5 +193,182 @@ describe("ProfileStoriesModal", () => {
 
     fireEvent.press(screen.getByLabelText("Fechar fotos e voltar para a conversa"));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("formato de story (9:16) sem zoom", () => {
+  const perto = (valor, esperado) => expect(valor).toBeCloseTo(esperado, 1);
+
+  it("celular alto: área 9:16 com a largura toda, logo abaixo da barra de status", () => {
+    const f = storyFrame({ width: 390, height: 844 }, { top: 24, bottom: 48 });
+    perto(f.width, 390);
+    perto(f.height, 390 / STORY_ASPECT); // 693,3
+    perto(f.left, 0);
+    perto(f.top, 24);
+    expect(f.top + f.height).toBeLessThanOrEqual(844 - 48); // não entra na barra de navegação
+  });
+
+  it("tela mais baixa (16:9) e tablet: a maior área 9:16 que cabe, centralizada", () => {
+    const baixa = storyFrame({ width: 360, height: 640 }, { top: 24, bottom: 48 });
+    perto(baixa.height, 568);
+    perto(baixa.width, 568 * STORY_ASPECT);
+    perto(baixa.left, (360 - baixa.width) / 2);
+
+    const tablet = storyFrame({ width: 800, height: 1280 }, { top: 24, bottom: 24 });
+    perto(tablet.width / tablet.height, STORY_ASPECT);
+    expect(tablet.width).toBeLessThanOrEqual(800);
+    perto(tablet.left, (800 - tablet.width) / 2);
+  });
+
+  it("tela deitada e tamanho zero não quebram", () => {
+    const deitada = storyFrame({ width: 844, height: 390 }, { left: 44, right: 44 });
+    perto(deitada.height, 390);
+    perto(deitada.width, 390 * STORY_ASPECT);
+    const zero = storyFrame({ width: 0, height: 0 });
+    expect(zero.width).toBe(0);
+    expect(zero.height).toBe(0);
+  });
+
+  it("a foto cabe INTEIRA: retrato 3:4, paisagem, 9:16 e quadrada", () => {
+    const area = { width: 390, height: 390 / STORY_ASPECT };
+
+    const retrato = fitContain(area, { width: 3000, height: 4000 });
+    perto(retrato.width, 390);
+    perto(retrato.height, 520);
+    perto(retrato.top, (area.height - 520) / 2);
+
+    const paisagem = fitContain(area, { width: 4000, height: 3000 });
+    perto(paisagem.width, 390);
+    perto(paisagem.height, 292.5);
+
+    const story = fitContain(area, { width: 1080, height: 1920 });
+    perto(story.width, area.width);
+    perto(story.height, area.height); // já está no formato: preenche tudo
+
+    const quadrada = fitContain(area, { width: 1000, height: 1000 });
+    perto(quadrada.width, 390);
+    perto(quadrada.height, 390);
+
+    for (const foto of [retrato, paisagem, story, quadrada]) {
+      expect(foto.width).toBeLessThanOrEqual(area.width + 0.01);
+      expect(foto.height).toBeLessThanOrEqual(area.height + 0.01);
+    }
+    expect(fitContain(area, null)).toBeNull();
+    expect(fitContain(area, { width: 0, height: 10 })).toBeNull();
+  });
+
+  it("no modal: antes de carregar usa 'contain'; carregada, a caixa tem a proporção exata da foto", async () => {
+    fetchConversationProfile.mockResolvedValue(perfil());
+    await abrir();
+
+    const foto = () => screen.getByTestId("stories-photo");
+    expect(foto().props.resizeMode).toBe("contain");
+
+    fireEvent(foto(), "load", { nativeEvent: { source: { width: 900, height: 1200 } } });
+    const estilo = StyleSheet.flatten(foto().props.style);
+    const area = StyleSheet.flatten(screen.getByTestId("stories-frame").props.style);
+    perto(estilo.height / estilo.width, 1200 / 900); // nada cortado
+    expect(estilo.width).toBeLessThanOrEqual(area.width + 0.01);
+    expect(estilo.height).toBeLessThanOrEqual(area.height + 0.01);
+    perto(area.width / area.height, STORY_ASPECT);
+    expect(estilo.borderRadius).toBeGreaterThan(0);
+  });
+
+  it("fundo: a própria foto ativa, desfocada, atrás da área 9:16", async () => {
+    fetchConversationProfile.mockResolvedValue(perfil());
+    await abrir();
+
+    const fundo = () => screen.getByTestId("stories-backdrop").findAllByType(Image)[0];
+    expect(fundo().props.source).toEqual({ uri: FOTOS[0] });
+    expect(fundo().props.blurRadius).toBeGreaterThan(0);
+
+    fireEvent.press(screen.getByTestId("stories-next"));
+    expect(fundo().props.source).toEqual({ uri: FOTOS[1] });
+  });
+});
+
+describe("casos de erro e bordas", () => {
+  it("perfil que não existe mais (404): aviso claro, sem 'tentar de novo'", async () => {
+    const erro = jest.spyOn(console, "error").mockImplementation(() => {});
+    fetchConversationProfile.mockRejectedValue({ response: { status: 404 }, message: "Request failed with status code 404" });
+    await abrir();
+
+    expect(screen.getByTestId("stories-gone")).toBeTruthy();
+    expect(screen.getByText("Este perfil não está mais disponível")).toBeTruthy();
+    expect(screen.queryByTestId("stories-retry")).toBeNull();
+    expect(screen.getByTestId("stories-close")).toBeTruthy(); // dá para sair
+    erro.mockRestore();
+  });
+
+  it("foto que falha ao carregar: mostra as iniciais e a barra continua", async () => {
+    fetchConversationProfile.mockResolvedValue(perfil());
+    await abrir();
+
+    fireEvent(screen.getByTestId("stories-photo"), "error");
+    expect(screen.getByTestId("stories-photo-failed")).toBeTruthy();
+    avancar(STORY_DURATION_MS + 100);
+    expect(posicao()).toBe(2); // não travou na foto quebrada
+  });
+
+  it("botão voltar do Android fecha o modal", async () => {
+    fetchConversationProfile.mockResolvedValue(perfil());
+    const { onClose } = await abrir();
+
+    act(() => { screen.UNSAFE_getByType(Modal).props.onRequestClose(); });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("fechar antes da resposta chegar não quebra nada", async () => {
+    let entregar;
+    fetchConversationProfile.mockReturnValue(new Promise((resolve) => { entregar = resolve; }));
+    const erro = jest.spyOn(console, "error").mockImplementation(() => {});
+    const props = { conversationId: 17, contactName: "Ana Lima", onClose: jest.fn() };
+    const { rerender } = render(
+      <ThemeProvider initialMode="dark"><ProfileStoriesModal visible {...props} /></ThemeProvider>
+    );
+    rerender(<ThemeProvider initialMode="dark"><ProfileStoriesModal visible={false} {...props} /></ThemeProvider>);
+    await act(async () => { entregar(perfil()); });
+    expect(screen.queryByTestId("profile-stories-modal")).toBeNull();
+    expect(erro).not.toHaveBeenCalled();
+    erro.mockRestore();
+  });
+
+  it("reabrir começa de novo na 1ª foto e busca as fotos de novo", async () => {
+    fetchConversationProfile.mockResolvedValue(perfil());
+    const props = { conversationId: 17, contactName: "Ana Lima", onClose: jest.fn() };
+    const { rerender } = render(
+      <ThemeProvider initialMode="dark"><ProfileStoriesModal visible {...props} /></ThemeProvider>
+    );
+    await resolverBusca();
+    fireEvent.press(screen.getByTestId("stories-next"));
+    expect(posicao()).toBe(2);
+
+    rerender(<ThemeProvider initialMode="dark"><ProfileStoriesModal visible={false} {...props} /></ThemeProvider>);
+    rerender(<ThemeProvider initialMode="dark"><ProfileStoriesModal visible {...props} /></ThemeProvider>);
+    await resolverBusca();
+    expect(posicao()).toBe(1);
+    expect(fetchConversationProfile).toHaveBeenCalledTimes(2);
+  });
+
+  it("avatar gerado (ui-avatars) não é usado como foto: aparecem as iniciais", async () => {
+    let entregar;
+    fetchConversationProfile.mockReturnValue(new Promise((resolve) => { entregar = resolve; }));
+    await abrir({ contactPhoto: "https://ui-avatars.com/api/?name=Ana" });
+
+    const uris = screen.UNSAFE_queryAllByType(Image).map((img) => img.props.source?.uri || "");
+    expect(uris.some((uri) => /ui-avatars/.test(uri))).toBe(false);
+    expect(screen.getAllByText("AL").length).toBeGreaterThan(0);
+    await act(async () => { entregar(perfil({ photos: [], foto_url: null })); });
+  });
+
+  it("muitas fotos (6) e nome longo: uma barra por foto e o nome em 1 linha", async () => {
+    const seis = Array.from({ length: 6 }, (_, i) => `https://cdn.test/${i}.jpg`);
+    const nome = "Maria Eduarda Cavalcanti de Albuquerque Figueiredo";
+    fetchConversationProfile.mockResolvedValue(perfil({ name: nome, photos: seis, foto_url: seis[0] }));
+    await abrir();
+
+    expect(screen.getAllByTestId("stories-bar")).toHaveLength(6);
+    expect(screen.getByText(nome).props.numberOfLines).toBe(1);
+    expect(screen.getByLabelText(`Foto 1 de 6 de ${nome}`)).toBeTruthy();
   });
 });

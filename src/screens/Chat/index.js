@@ -722,7 +722,8 @@ export default function Chat({ navigation, route }) {
       key: "photos",
       testID: "contact-action-photos",
       label: "Ver foto de perfil",
-      description: `Todas as fotos de ${contactName}`,
+      // Aberto por notificação, o nome pode ainda não ter chegado ("Conversa").
+      description: contactName !== DEFAULT_CONTACT_NAME ? `Todas as fotos de ${contactName}` : "Todas as fotos do perfil",
       icon: "images-outline",
       onPress: openProfilePhotos,
     },
