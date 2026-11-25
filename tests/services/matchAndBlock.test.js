@@ -19,17 +19,21 @@ describe("match service — unmatch (T041)", () => {
     jest.clearAllMocks();
   });
 
-  it("dispara DELETE /api/match/:id e retorna os dados", async () => {
+  it("dispara DELETE /api/conversas/:id/match (rota real) e retorna os dados", async () => {
     api.delete.mockResolvedValueOnce({ data: { success: true } });
 
     const result = await unmatch(123);
-    
-    expect(api.delete).toHaveBeenCalledWith("/api/match/123");
+
+    // A rota antiga /api/match/:id não existe na API (dava 404).
+    expect(api.delete).toHaveBeenCalledWith("/api/conversas/123/match");
     expect(result).toEqual({ success: true });
   });
 
-  it("lança erro se o matchId for nulo", async () => {
+  it("lança erro se o id da conversa for nulo ou vazio", async () => {
     await expect(unmatch(null)).rejects.toThrow(
+      "Não foi possível identificar o match a ser removido."
+    );
+    await expect(unmatch("")).rejects.toThrow(
       "Não foi possível identificar o match a ser removido."
     );
     expect(api.delete).not.toHaveBeenCalled();

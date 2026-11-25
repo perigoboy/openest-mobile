@@ -21,7 +21,7 @@ export async function cancelEncontro(item) {
 // src/services/match.js
 // T041 — Desfazer match (unmatch): encerra uma conexão diretamente pela
 // lista de conversas, sem depender de denúncia/bloqueio.
-// Dispara DELETE /api/match/:id e o front remove a conversa da lista.
+// Dispara DELETE /api/conversas/:id/match e o front remove a conversa da lista.
 import api from "./api";
 import { resolveMediaUrl } from "../utils/mediaUrl";
 
@@ -101,14 +101,14 @@ export async function fetchMatches() {
   return dedupeEncontros(data.map(normalizeEncontro));
 }
 
-// T041 — Desfazer match (unmatch): encerra uma conexão diretamente pela
-// lista de conversas, sem depender de denúncia/bloqueio.
-// Dispara DELETE /api/match/:id e o front remove a conversa da lista.
-export async function unmatch(matchId) {
-  if (matchId == null) {
+// T041 — Desfazer match (unmatch) a partir da CONVERSA: a API apaga a
+// conversa, as mensagens e o match para os dois lados, e o par não se vê
+// mais na Descoberta. (A rota antiga /api/match/:id nunca existiu → 404.)
+export async function unmatch(conversationId) {
+  if (conversationId == null || conversationId === "") {
     throw new Error("Não foi possível identificar o match a ser removido.");
   }
 
-  const { data } = await api.delete(`/api/match/${matchId}`);
+  const { data } = await api.delete(`/api/conversas/${encodeURIComponent(conversationId)}/match`);
   return data;
 }
