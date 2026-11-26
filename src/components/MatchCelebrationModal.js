@@ -10,20 +10,14 @@ import { Ionicons } from "@expo/vector-icons";
 import Avatar from "./Avatar";
 import { useAuth } from "../contexts/AuthContext";
 import { useTheme, useThemedStyles } from "../contexts/ThemeContext";
-import { resolveMediaUrl } from "../utils/mediaUrl";
+import { getUserAvatar } from "../utils/avatar";
 import { spacing, typography } from "../styles/theme";
 
 const BACKDROP = "rgba(0, 0, 0, 0.78)";
 const FOTO = 96;
 
-const fotoReal = (url) => (typeof url === "string" && url.startsWith("http") && !/ui-avatars\.com/i.test(url) ? url : null);
-const midia = (url) => (url ? resolveMediaUrl(url) || url : undefined);
-
-// Foto do usuário logado: a 1ª da galeria ou a foto de perfil.
-export function minhaFoto(user) {
-  const galeria = Array.isArray(user?.photos) ? user.photos.find(fotoReal) : null;
-  return galeria || fotoReal(user?.foto_url) || fotoReal(user?.avatar) || null;
-}
+// Foto do usuário logado (mantido por compatibilidade): ver utils/avatar.
+export const minhaFoto = (user) => getUserAvatar(user);
 
 export default function MatchCelebrationModal({ visible, other, onOpenChat, onClose, testID = "match-celebration" }) {
   if (!visible) return null;
@@ -56,10 +50,10 @@ function Celebracao({ other, onOpenChat, onClose, testID }) {
         >
           <View style={styles.fotos}>
             <View style={[styles.foto, styles.fotoEsquerda]} testID="match-celebration-me">
-              <Avatar uri={midia(minhaFoto(user))} name={user?.name || "Você"} size={FOTO} />
+              <Avatar uri={getUserAvatar(user) || undefined} name={user?.name || "Você"} size={FOTO} />
             </View>
             <View style={[styles.foto, styles.fotoDireita]} testID="match-celebration-other">
-              <Avatar uri={midia(fotoReal(other.avatar) || fotoReal(other.photo))} name={nome} size={FOTO} />
+              <Avatar uri={getUserAvatar(other) || undefined} name={nome} size={FOTO} />
             </View>
             <View style={styles.coracao}>
               <Ionicons name="heart" size={22} color={colors.onPrimary} />

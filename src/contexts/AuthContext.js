@@ -1,9 +1,17 @@
-import React, { createContext, useState, useEffect, useContext } from 'react';
+import React, { createContext, useState, useEffect, useContext, useRef } from 'react';
 import * as SecureStore from 'expo-secure-store';
 import api from '../services/api';
 import { unregisterPushNotificationsAsync } from '../services/notifications';
 import { classifyNetworkError } from '../services/networkErrors';
 import { getApiUrl } from '../config/apiUrl';
+import { getUserAvatar } from '../utils/avatar';
+
+// Campos de foto sempre coerentes: `avatar` é recalculado das fotos (a 1ª da
+// galeria ou o foto_url), para nunca ficar com uma foto antiga.
+function comAvatar(usuario) {
+  if (!usuario || typeof usuario !== 'object') return usuario;
+  return { ...usuario, avatar: getUserAvatar({ photos: usuario.photos, foto_url: usuario.foto_url }) };
+}
 
 const AuthContext = createContext({});
 
@@ -63,7 +71,7 @@ export function AuthProvider({ children }) {
         const storedUser = await SecureStore.getItemAsync('user_data');
 
         if (storedToken && storedUser) {
-          setUser(JSON.parse(storedUser));
+          setUser(comAvatar(JSON.parse(storedUser)));
         }
       } catch (error) {
         console.error('Erro ao carregar dados de autenticação', error);
@@ -93,10 +101,11 @@ export function AuthProvider({ children }) {
       const { token, user: userData } = response.data;
 
       // Salva de forma segura no SecureStore
+      const sessao = comAvatar(userData);
       await SecureStore.setItemAsync('user_token', token);
-      await SecureStore.setItemAsync('user_data', JSON.stringify(userData));
+      await SecureStore.setItemAsync('user_data', JSON.stringify(sessao));
 
-      setUser(userData);
+      setUser(sessao);
     } catch (error) {
       logAuthError('Erro no login', error);
       throw error;
@@ -136,13 +145,37 @@ export function AuthProvider({ children }) {
   async function updateUser(partial) {
     if (!partial || typeof partial !== "object") return;
     setUser((current) => {
-      const next = { ...(current || {}), ...partial };
+      const next = comAvatar({ ...(current || {}), ...partial });
       SecureStore.setItemAsync("user_data", JSON.stringify(next)).catch((error) =>
         console.error("Erro ao salvar dados do usuário:", error)
       );
       return next;
     });
   }
+
+  // Foto do usuário logado: o login devolvia só { id, name, email } e a sessão
+  // ficava sem foto_url/photos (o "É um Match!" caía nas iniciais). Ao abrir
+  // a sessão (login, cadastro ou app reaberto) busca o perfil e completa.
+  const perfilSincronizado = useRef(null);
+  useEffect(() => {
+    if (!user?.id || perfilSincronizado.current === user.id) return undefined;
+    let cancelado = false;
+    (async () => {
+      const token = await SecureStore.getItemAsync('user_token').catch(() => null);
+      if (cancelado || !token || String(token).startsWith('mock-')) return;
+      perfilSincronizado.current = user.id;
+      try {
+        const { data } = await api.get('/api/users/perfil', { skipGlobalErrorHandler: true });
+        if (cancelado || !data) return;
+        const photos = Array.isArray(data.photos) ? data.photos.filter(Boolean) : [];
+        updateUser({ ...(data.name ? { name: data.name } : {}), foto_url: data.foto_url || photos[0] || null, photos });
+      } catch (error) {
+        perfilSincronizado.current = null; // tenta de novo na próxima abertura
+      }
+    })();
+    return () => { cancelado = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
 
   // Função de Logout
   async function signOut() {
