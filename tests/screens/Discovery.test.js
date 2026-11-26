@@ -34,6 +34,16 @@ jest.mock('../../src/services/discovery', () => {
   };
 });
 
+// Super Match (★): cota e envio simulados.
+jest.mock('../../src/services/likes', () => {
+  const actual = jest.requireActual('../../src/services/likes');
+  return {
+    ...actual,
+    fetchSuperQuota: jest.fn(async () => ({ limit: 2, used: 0, remaining: 2, nextResetAt: null })),
+    superLikeUser: jest.fn(async () => ({ matched: false, isSuper: true, superQuota: { limit: 2, used: 1, remaining: 1, nextResetAt: null } })),
+  };
+});
+
 jest.mock('../../src/services/moderation', () => ({
   REPORT_REASONS: [
     'Bullying ou perfil inadequado',
@@ -157,22 +167,29 @@ describe('Discovery — redesign liquid glass', () => {
     await finishSwipe();
     // Passar fica registrado na API (como no web).
     expect(passProfile).toHaveBeenCalledWith(MOCK_PROFILES[1].id);
-    fireEvent.press(screen.getByTestId('btn-superlike'));
+    // ★ agora é um Super Match de verdade (antes só pulava o perfil).
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('btn-superlike'));
+    });
+    await finishSwipe();
+    const { superLikeUser } = require('../../src/services/likes');
+    expect(superLikeUser).toHaveBeenCalledWith(MOCK_PROFILES[2].id);
     await act(async () => {
       fireEvent.press(screen.getByTestId('btn-like'));
     });
     await finishSwipe();
     expect(screen.getByTestId('btn-restart')).toBeTruthy();
 
-    // "Ver de novo" recarrega da API e filtra o que já foi processado: só
-    // volta quem foi pulado sem interação (antes reaparecia o perfil já
-    // curtido e a nova curtida dava 400 "Você já curtiu este perfil.").
+    // "Ver de novo" recarrega da API e filtra o que já foi processado
+    // (curtido, passado ou ★): nenhum deles volta (antes reaparecia o perfil
+    // já curtido e a nova curtida dava 400 "Você já curtiu este perfil.").
     const chamadas = fetchCompatibleProfiles.mock.calls.length;
     await act(async () => {
       fireEvent.press(screen.getByTestId('btn-restart'));
     });
     expect(fetchCompatibleProfiles.mock.calls.length).toBe(chamadas + 1);
-    expect(screen.getByTestId('discovery-name').props.children.join('')).toContain('Julia Maria');
+    expect(screen.queryByTestId('discovery-name')).toBeNull();
+    expect(screen.queryByTestId('discovery-actions')).toBeNull();
     expect(likeProfile).toHaveBeenCalledTimes(2);
   });
 
@@ -535,5 +552,59 @@ describe("Discovery — atalho de Comunidades", () => {
   it("em tela larga (tablet) a pílula continua com o texto", async () => {
     await renderDiscovery();
     expect(within(screen.getByTestId("btn-filters")).getByText("25 km")).toBeTruthy();
+  });
+});
+
+describe("Discovery — Super Match (★)", () => {
+  const { fetchSuperQuota, superLikeUser } = require("../../src/services/likes");
+  const cota = (used, extra = {}) => ({ limit: 2, used, remaining: 2 - used, nextResetAt: null, ...extra });
+
+  it("★ com cota: envia o Super Match do perfil atual, avisa e o contador desce", async () => {
+    fetchSuperQuota.mockResolvedValueOnce(cota(0));
+    superLikeUser.mockResolvedValueOnce({ matched: false, isSuper: true, superQuota: cota(1) });
+    await renderDiscovery();
+    expect(await screen.findByText("2/2")).toBeTruthy();
+
+    await act(async () => { fireEvent.press(screen.getByTestId("btn-superlike")); });
+    expect(screen.getByTestId("super-feedback")).toHaveTextContent(/Super Match enviado! ★/);
+    await finishSwipe();
+    expect(superLikeUser).toHaveBeenCalledWith(MOCK_PROFILES[0].id);
+    expect(likeProfile).not.toHaveBeenCalled();
+    expect(screen.getByTestId("super-quota-badge")).toHaveTextContent("1/2");
+  });
+
+  it("★ sem cota: aviso no tema com o tempo de recarga e nada é enviado", async () => {
+    const daqui = new Date(Date.now() + (3 * 60 + 20) * 60000).toISOString();
+    fetchSuperQuota.mockResolvedValueOnce(cota(2, { remaining: 0, nextResetAt: daqui }));
+    await renderDiscovery();
+    expect(await screen.findByText("0/2")).toBeTruthy();
+
+    await act(async () => { fireEvent.press(screen.getByTestId("btn-superlike")); });
+    expect(screen.getByTestId("super-limit-notice")).toHaveTextContent(
+      /Você já usou seus 2 Super Matches de hoje\. Próximo disponível em 3h (19|20)min\./
+    );
+    expect(superLikeUser).not.toHaveBeenCalled();
+    expect(Alert.alert).not.toHaveBeenCalled();
+    expect(topCardProps().profile.id).toBe(MOCK_PROFILES[0].id);
+  });
+
+  it("Super Match que vira Match abre o modal com a tag ★ Super Match", async () => {
+    fetchSuperQuota.mockResolvedValueOnce(cota(0));
+    superLikeUser.mockResolvedValueOnce({ matched: true, conversationId: 9, isSuperMatch: true, superQuota: cota(1) });
+    await renderDiscovery();
+    await screen.findByText("2/2");
+    await act(async () => { fireEvent.press(screen.getByTestId("btn-superlike")); });
+    await finishSwipe();
+    expect(await screen.findByTestId("match-celebration-super")).toHaveTextContent(/Super Match/);
+  });
+
+  it("pilha vazia: a barra (✕ ★ ♥) some", async () => {
+    fetchCompatibleProfiles.mockResolvedValueOnce({ profiles: [], hasMore: false, total: 0 });
+    render(<Discovery navigation={{ navigate: jest.fn(), goBack: jest.fn() }} />);
+    expect(await screen.findByText("Nenhum perfil nos filtros atuais")).toBeTruthy();
+    expect(screen.queryByTestId("discovery-actions")).toBeNull();
+    expect(screen.queryByTestId("btn-superlike")).toBeNull();
+    expect(screen.queryByTestId("btn-like")).toBeNull();
+    expect(screen.queryByTestId("btn-pass")).toBeNull();
   });
 });

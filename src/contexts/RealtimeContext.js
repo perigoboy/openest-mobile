@@ -69,7 +69,7 @@ export async function handleLikeReceived(payload = {}) {
   if (!(await areNotificationsEnabled())) return false;
   return showInAppNotification({
     type: "like",
-    name: `${nome} curtiu seu perfil!`,
+    name: payload?.isSuper ? `${nome} te deu um Super Match! ★` : `${nome} curtiu seu perfil!`,
     message: payload?.communityName ? `Pela comunidade ${payload.communityName} · toque para ver` : "Toque para ver e dar Match de volta",
     avatar: payload?.fromUser?.avatar || null,
     conversationId: null,
