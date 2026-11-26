@@ -3,11 +3,12 @@
 // câmera nativa e fotos de visualização única. No canal de Avisos, quem não é
 // admin vê o aviso no lugar da barra de digitação (o servidor também bloqueia).
 // A sala do socket só fica ativa com a tela em foco (abas continuam montadas).
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
   Image,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -86,6 +87,17 @@ function GroupChat({ communityId, groupId, navigation }) {
   const [visor, setVisor] = useState(null);
   const [abrindo, setAbrindo] = useState(null);
   const [focado, setFocado] = useState(() => navigation?.isFocused?.() ?? true);
+  const listRef = useRef(null);
+
+  // Teclado abriu: a lista (invertida) volta para a mensagem mais recente,
+  // que fica logo acima da barra de digitação.
+  useEffect(() => {
+    const evento = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const sub = Keyboard.addListener(evento, () => {
+      listRef.current?.scrollToOffset?.({ offset: 0, animated: true });
+    });
+    return () => sub?.remove?.();
+  }, []);
 
   useEffect(() => {
     let ativo = true;
@@ -297,6 +309,18 @@ function GroupChat({ communityId, groupId, navigation }) {
 
   return (
     <SafeAreaView style={styles.safe} edges={["top", "left", "right", "bottom"]} testID="community-chat">
+      {/*
+        Mesmo arranjo do chat 1:1: o KeyboardAvoidingView envolve a tela
+        inteira (cabeçalho + lista + digitação) e, no Android, usa "height".
+        Com o edge-to-edge do Expo SDK 58 o sistema não redimensiona mais a
+        janela sozinho — sem isso o teclado cobria a barra de digitação.
+      */}
+      <KeyboardAvoidingView
+        testID="community-keyboard-avoiding-view"
+        style={styles.flex}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        keyboardVerticalOffset={0}
+      >
       <View style={styles.header}>
         <Pressable
           testID="community-chat-back"
@@ -317,7 +341,6 @@ function GroupChat({ communityId, groupId, navigation }) {
         </View>
       </View>
 
-      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <View style={styles.messages}>
           {estado.loading ? (
             <ActivityIndicator color={colors.primary} style={styles.loading} />
@@ -325,6 +348,7 @@ function GroupChat({ communityId, groupId, navigation }) {
             <Text style={styles.state}>{estado.erro}</Text>
           ) : mensagens.length ? (
             <FlatList
+              ref={listRef}
               testID="community-message-list"
               data={mensagens}
               inverted

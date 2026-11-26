@@ -2,7 +2,8 @@
 // grupos, "Adicionar Matches") e chat do subgrupo (Avisos só leitura para
 // quem não é admin, tempo real, remetente com selo do perfil e citações).
 import React from "react";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { FlatList, Keyboard, KeyboardAvoidingView, Platform } from "react-native";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import Communities from "../../src/screens/Communities";
 import CommunityHub from "../../src/screens/Communities/CommunityHub";
 import CommunityChat from "../../src/screens/Communities/CommunityChat";
@@ -255,6 +256,58 @@ describe("Comunidades — chat do subgrupo", () => {
     await act(async () => { fireEvent.press(screen.getByTestId("community-send")); });
     expect(sendGroupText).toHaveBeenCalledWith(5, 10, "Regras novas", null);
     expect(await screen.findByText("Regras novas")).toBeTruthy();
+  });
+
+  describe("teclado (mesmo arranjo do chat 1:1)", () => {
+    // Desfaz o Platform.OS trocado e os spies (não vaza para os outros testes).
+    afterEach(() => jest.restoreAllMocks());
+
+    const abrirGeral = async () => {
+      mockCanSend = true;
+      fetchGroupMessages.mockResolvedValue({
+        group: { id: 11, community_id: 5, name: "Geral", is_announcement: false }, can_send: true, pagination: { hasNext: false },
+        messages: [{ id: 30, group_id: 11, type: "text", content: "Última mensagem", sender_id: "u2", sender: { name: "Bia" }, created_at: agora() }],
+      });
+      montar(CommunityChat, { communityId: 5, groupId: 11 });
+      await screen.findByTestId("community-input");
+    };
+
+    it("Android: KeyboardAvoidingView 'height' envolvendo cabeçalho, lista e barra de digitação", async () => {
+      jest.replaceProperty(Platform, "OS", "android");
+      await abrirGeral();
+      const kav = screen.getByTestId("community-keyboard-avoiding-view");
+      expect(screen.UNSAFE_getByType(KeyboardAvoidingView).props.behavior).toBe("height");
+      expect(screen.UNSAFE_getByType(KeyboardAvoidingView).props.keyboardVerticalOffset).toBe(0);
+      // Tudo dentro dele: quando o teclado sobe, a barra sobe junto.
+      expect(within(kav).getByTestId("community-chat-back")).toBeTruthy();
+      expect(within(kav).getByTestId("community-message-list")).toBeTruthy();
+      expect(within(kav).getByTestId("community-input")).toBeTruthy();
+      expect(within(kav).getByTestId("community-attach")).toBeTruthy();
+      expect(within(kav).getByTestId("community-send")).toBeTruthy();
+    });
+
+    it("iOS: 'padding', como no chat 1:1", async () => {
+      jest.replaceProperty(Platform, "OS", "ios");
+      await abrirGeral();
+      expect(screen.UNSAFE_getByType(KeyboardAvoidingView).props.behavior).toBe("padding");
+    });
+
+    it("teclado abriu: a lista volta para a última mensagem", async () => {
+      jest.replaceProperty(Platform, "OS", "android");
+      const ouvintes = {};
+      const addListener = jest.spyOn(Keyboard, "addListener").mockImplementation((evento, fn) => {
+        ouvintes[evento] = fn;
+        return { remove: jest.fn() };
+      });
+      const rolar = jest.spyOn(FlatList.prototype, "scrollToOffset").mockImplementation(() => {});
+      await abrirGeral();
+
+      expect(ouvintes.keyboardDidShow).toEqual(expect.any(Function));
+      act(() => { ouvintes.keyboardDidShow({ endCoordinates: { height: 300 } }); });
+      expect(rolar).toHaveBeenCalledWith({ offset: 0, animated: true });
+      addListener.mockRestore();
+      rolar.mockRestore();
+    });
   });
 
   it("Geral: mensagem nova chega em tempo real com nome e selo; responder cita a original", async () => {
