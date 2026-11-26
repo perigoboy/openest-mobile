@@ -87,6 +87,7 @@ export default function Settings({ navigation }) {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [changingPassword, setChangingPassword] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
 
   // T024 — LGPD: modal de portabilidade/exclusão + travas de carregamento.
@@ -126,6 +127,7 @@ export default function Settings({ navigation }) {
   }
 
   function handleClosePasswordModal() {
+    if (changingPassword) return;
     setPasswordModalVisible(false);
     setCurrentPassword("");
     setNewPassword("");
@@ -151,12 +153,25 @@ export default function Settings({ navigation }) {
       return;
     }
 
-    // TODO(backend): a rota de alteração de senha ainda não existe na API.
-    // Quando o endpoint for criado, substituir este bloco por:
-    //   await api.patch('/api/users/change-password', { currentPassword, newPassword });
-    // e tratar o erro com Alert.alert('Erro', mensagem do servidor).
-    Alert.alert("Em breve", "A alteração de senha estará disponível em breve.");
-    handleClosePasswordModal();
+    if (changingPassword) return;
+    // PATCH /api/users/change-password (a API confere a senha atual).
+    setChangingPassword(true);
+    try {
+      await api.patch("/api/users/change-password", { currentPassword, newPassword });
+      setChangingPassword(false);
+      setPasswordModalVisible(false);
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      toast.show("Senha alterada com sucesso!", { type: "success" });
+    } catch (error) {
+      setChangingPassword(false);
+      const mensagem =
+        error?.response?.data?.error ||
+        error?.response?.data?.message ||
+        "Não foi possível alterar a senha. Tente novamente.";
+      Alert.alert("Erro", mensagem);
+    }
   }
 
   function handlePhotoVerification() {
@@ -415,11 +430,17 @@ export default function Settings({ navigation }) {
 
               <Pressable
                 testID="btn-submit-password"
-                style={({ pressed }) => [styles.modalButton, pressed && { backgroundColor: colors.primaryPressed }]}
+                style={({ pressed }) => [styles.modalButton, (pressed || changingPassword) && { backgroundColor: colors.primaryPressed }]}
                 onPress={handleChangePassword}
+                disabled={changingPassword}
                 accessibilityRole="button"
+                accessibilityState={{ disabled: changingPassword, busy: changingPassword }}
               >
-                <Text style={styles.modalButtonText}>Salvar</Text>
+                {changingPassword ? (
+                  <ActivityIndicator size="small" color={colors.onPrimary} />
+                ) : (
+                  <Text style={styles.modalButtonText}>Salvar</Text>
+                )}
               </Pressable>
 
               <Pressable
