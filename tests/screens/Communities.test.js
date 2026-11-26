@@ -134,6 +134,13 @@ describe("Comunidades — lista", () => {
     fireEvent.press(screen.getByLabelText("Voltar para Conversas"));
     expect(nav.navigate).toHaveBeenCalledWith("Matches");
   });
+
+  it("aberta pelo Descobrir, o Voltar volta para o Descobrir", async () => {
+    const nav = montar(Communities, { from: "Discovery" });
+    await screen.findByText("Casais do Recife");
+    fireEvent.press(screen.getByTestId("communities-back"));
+    expect(nav.navigate).toHaveBeenCalledWith("Discovery");
+  });
 });
 
 // ── Criar comunidade com Matches ──────────────────────────────────────────
@@ -194,6 +201,15 @@ describe("Comunidades — hub", () => {
     expect(nav.navigate).toHaveBeenCalledWith("CommunityChat", { communityId: 5, groupId: 10 });
     fireEvent.press(screen.getByTestId("community-events-row"));
     expect(nav.navigate).toHaveBeenCalledWith("CommunityEvents", { communityId: 5 });
+  });
+
+  it("Voltar retorna à lista sem perder de onde ela foi aberta (Descobrir/Conversas)", async () => {
+    fetchCommunity.mockResolvedValue(HUB());
+    const nav = montar(CommunityHub, { communityId: 5 });
+    await screen.findByText("Casais do Recife");
+    fireEvent.press(screen.getByTestId("community-back"));
+    // `merge: true` preserva o `from` da rota Comunidades no React Navigation 7.
+    expect(nav.navigate).toHaveBeenCalledWith("Communities", undefined, { merge: true });
   });
 
   it("+ Adicionar Matches: lista os elegíveis e adiciona com 1 toque", async () => {

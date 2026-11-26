@@ -17,7 +17,9 @@ import CreateCommunityModal from "../../components/communities/CreateCommunityMo
 
 const normalizar = (t = "") => String(t).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
 
-export default function Communities({ navigation }) {
+export default function Communities({ navigation, route }) {
+  // Volta para onde a pessoa estava: Descobrir (botão do topo) ou Conversas.
+  const origem = route?.params?.from === "Discovery" ? "Discovery" : "Matches";
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
   const toast = useToast();
@@ -89,7 +91,14 @@ export default function Communities({ navigation }) {
   return (
     <SafeAreaView style={styles.container} edges={["top", "left", "right"]} testID="communities-screen">
       <View style={styles.header}>
-        <Pressable onPress={() => navigation?.navigate?.("Matches")} style={styles.headerIcon} hitSlop={6} accessibilityRole="button" accessibilityLabel="Voltar para Conversas">
+        <Pressable
+          testID="communities-back"
+          onPress={() => navigation?.navigate?.(origem)}
+          style={styles.headerIcon}
+          hitSlop={6}
+          accessibilityRole="button"
+          accessibilityLabel={origem === "Discovery" ? "Voltar para Descobrir" : "Voltar para Conversas"}
+        >
           <Ionicons name="chevron-back" size={26} color={colors.textPrimary} />
         </Pressable>
         <Text style={styles.title} accessibilityRole="header">Comunidades</Text>

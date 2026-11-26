@@ -94,7 +94,13 @@ export default function Discovery({ navigation }) {
   const pendingIds = useRef(new Set());
   // Cartão atual: os botões ♥ / X disparam a mesma saída animada do gesto.
   const cardRef = useRef(null);
-  const { height: windowHeight } = useWindowDimensions();
+  const { height: windowHeight, width: windowWidth } = useWindowDimensions();
+  // No celular não cabem 3 botões + a pílula com texto sem cobrir o logo do
+  // centro: a pílula de filtros vira só o ícone (com um ponto se há filtro
+  // ativo). Em telas largas (tablet) continua com o texto.
+  const filtroCompacto = windowWidth < 520;
+  // Ponto no botão compacto: algum filtro diferente do padrão (idade, distância, gênero).
+  const filtroAtivo = Object.keys(DEFAULT_PREFERENCES).some((k) => prefs?.[k] !== DEFAULT_PREFERENCES[k]);
   const userPhoto = Array.isArray(user?.photos)
     ? user.photos.find((photo) => typeof photo === "string" && photo.startsWith("http"))
     : null;
@@ -368,7 +374,7 @@ export default function Discovery({ navigation }) {
           <View style={styles.brandCenter} pointerEvents="none">
             <Image testID="discovery-brand" source={require("../../../assets/logo-chama.png")} style={styles.brandLogo} resizeMode="contain" />
           </View>
-          <View style={styles.topRight}>
+          <View style={styles.topRight} testID="discovery-top-actions">
             <TouchableOpacity
               testID="btn-encontros"
               style={styles.iconButton}
@@ -379,16 +385,32 @@ export default function Discovery({ navigation }) {
             >
               <Ionicons name="calendar-outline" size={19} color={colors.textPrimary} />
             </TouchableOpacity>
+            {/* Comunidades: ao lado do calendário (a barra inferior segue com 5 abas). */}
+            <TouchableOpacity
+              testID="btn-communities"
+              style={styles.iconButton}
+              onPress={() => navigation?.navigate?.("Communities", { from: "Discovery" })}
+              activeOpacity={0.8}
+              accessibilityRole="button"
+              accessibilityLabel="Abrir comunidades"
+            >
+              <Ionicons name="people-outline" size={19} color={colors.textPrimary} />
+            </TouchableOpacity>
             <TouchableOpacity
               testID="btn-filters"
-              style={styles.pill}
+              style={filtroCompacto ? styles.iconButton : styles.pill}
               onPress={openFilters}
               activeOpacity={0.8}
               accessibilityRole="button"
               accessibilityLabel="Abrir filtros de busca"
+              accessibilityHint={shortFilterLabel(prefs)}
             >
-              <Ionicons name="options-outline" size={16} color={colors.textPrimary} />
-              <Text style={styles.pillText} numberOfLines={1}>{shortFilterLabel(prefs)}</Text>
+              <Ionicons name="options-outline" size={filtroCompacto ? 19 : 16} color={colors.textPrimary} />
+              {filtroCompacto ? (
+                filtroAtivo ? <View style={styles.filterDot} testID="filters-active-dot" /> : null
+              ) : (
+                <Text style={styles.pillText} numberOfLines={1}>{shortFilterLabel(prefs)}</Text>
+              )}
             </TouchableOpacity>
           </View>
         </View>
@@ -678,6 +700,18 @@ const createStyles = (colors) =>
       flexShrink: 1,
     },
     pillText: { ...typography.label, fontSize: 12, color: colors.textPrimary, flexShrink: 1 },
+    // Filtro ativo no botão compacto (celular): ponto na cor da marca.
+    filterDot: {
+      position: "absolute",
+      top: 7,
+      right: 7,
+      width: 9,
+      height: 9,
+      borderRadius: 5,
+      backgroundColor: colors.primary,
+      borderWidth: 1.5,
+      borderColor: colors.surface,
+    },
     cardArea: { flex: 1, justifyContent: "center", paddingVertical: 10, overflow: "hidden" },
     // Baralho: um único cartão ocupando toda a área central.
     deck: { flex: 1, width: "100%" },

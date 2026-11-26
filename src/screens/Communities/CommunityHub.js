@@ -40,6 +40,9 @@ function Row({ testID, icon, iconStyle, iconColor, title, subtitle, side, onPres
 }
 
 function Hub({ communityId, navigation }) {
+  // Volta para a lista mantendo a origem (Descobrir ou Conversas): sem `merge`,
+  // o React Navigation 7 apagaria o `from` da rota Comunidades.
+  const voltarParaLista = () => navigation?.navigate?.("Communities", undefined, { merge: true });
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
   const insets = useSafeAreaInsets();
@@ -75,7 +78,7 @@ function Hub({ communityId, navigation }) {
     const onApagada = (p) => {
       if (!daqui(p)) return;
       toast.show("Esta comunidade foi apagada.", { type: "info" });
-      navigation?.navigate?.("Communities");
+      voltarParaLista();
     };
     const entrarNaSala = () => socket?.emit?.("join_community", id);
     const aoFocar = () => { recarregar(); entrarNaSala(); };
@@ -134,7 +137,7 @@ function Hub({ communityId, navigation }) {
               if (apagar) await deleteCommunity(communityId);
               else await leaveCommunity(communityId);
               toast.show(apagar ? "Comunidade apagada." : "Você saiu da comunidade.", { type: "success" });
-              navigation?.navigate?.("Communities");
+              voltarParaLista();
             } catch (err) {
               toast.show(apiError(err), { type: "error" });
             }
@@ -146,7 +149,7 @@ function Hub({ communityId, navigation }) {
 
   const header = (
     <View style={styles.header}>
-      <Pressable onPress={() => navigation?.navigate?.("Communities")} style={styles.headerIcon} hitSlop={6} accessibilityRole="button" accessibilityLabel="Voltar para Comunidades" testID="community-back">
+      <Pressable onPress={voltarParaLista} style={styles.headerIcon} hitSlop={6} accessibilityRole="button" accessibilityLabel="Voltar para Comunidades" testID="community-back">
         <Ionicons name="chevron-back" size={26} color={colors.textPrimary} />
       </Pressable>
       <Text style={styles.headerTitle} accessibilityRole="header">Comunidade</Text>

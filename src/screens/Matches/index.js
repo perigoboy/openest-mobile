@@ -292,7 +292,7 @@ export default function Matches({ navigation }) {
         {/* Acesso às Comunidades em destaque, sem mexer no resto da tela. */}
         <Pressable
           testID="open-communities"
-          onPress={() => navigation?.navigate?.("Communities")}
+          onPress={() => navigation?.navigate?.("Communities", { from: "Matches" })}
           style={({ pressed }) => [styles.communitiesButton, pressed && styles.communitiesButtonPressed]}
           accessibilityRole="button"
           accessibilityLabel="Abrir Comunidades"
