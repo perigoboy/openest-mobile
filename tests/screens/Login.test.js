@@ -143,3 +143,35 @@ describe('Login — navegação', () => {
     expect(navigation.navigate).toHaveBeenCalledWith('Register');
   });
 });
+describe('Login — respostas do servidor', () => {
+  function enviar() {
+    renderLogin();
+    fireEvent.changeText(screen.getByTestId('input-email'), 'ana@test.com');
+    fireEvent.changeText(screen.getByTestId('input-password'), 'senha123');
+    fireEvent.press(screen.getByTestId('btn-submit'));
+  }
+
+  it('excesso de tentativas (429) mostra o aviso da API, não "credenciais"', async () => {
+    mockSignIn.mockRejectedValueOnce({ response: { status: 429, data: { message: 'Muitas tentativas de login. Aguarde 15 minutos e tente de novo.' } } });
+    enviar();
+    await waitFor(() => {
+      expect(Alert.alert).toHaveBeenCalledWith('Muitas tentativas', 'Muitas tentativas de login. Aguarde 15 minutos e tente de novo.');
+    });
+  });
+
+  it('conta banida (403) mostra o motivo do bloqueio', async () => {
+    mockSignIn.mockRejectedValueOnce({ response: { status: 403, data: { message: 'Acesso negado. Sua conta foi banida por violação das nossas diretrizes.' } } });
+    enviar();
+    await waitFor(() => {
+      expect(Alert.alert).toHaveBeenCalledWith('Acesso negado', 'Acesso negado. Sua conta foi banida por violação das nossas diretrizes.');
+    });
+  });
+
+  it('senha errada (401) continua com a mensagem de credenciais', async () => {
+    mockSignIn.mockRejectedValueOnce({ response: { status: 401, data: { message: 'E-mail ou senha incorretos.' } } });
+    enviar();
+    await waitFor(() => {
+      expect(Alert.alert).toHaveBeenCalledWith('Erro no login', 'Verifique suas credenciais e tente novamente.');
+    });
+  });
+});

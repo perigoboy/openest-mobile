@@ -253,3 +253,52 @@ describe('AuthContext — updateUser', () => {
     );
   });
 });
+
+describe('AuthContext — sessão que caiu no servidor (401)', () => {
+  const { avisarSessaoExpirada, liberarSessao } = require('../../src/services/session');
+  const { Alert } = require('react-native');
+  const notifications = require('../../src/services/notifications');
+
+  function comSessaoSalva() {
+    SecureStore.getItemAsync.mockImplementation((key) => {
+      if (key === 'user_token') return Promise.resolve('jwt-vencido');
+      if (key === 'user_data') return Promise.resolve(JSON.stringify({ id: '1', name: 'Ana' }));
+      return Promise.resolve(null);
+    });
+  }
+
+  it('token vencido: sai da sessão, limpa o SecureStore e avisa "Sessão expirada"', async () => {
+    jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const unregister = jest.spyOn(notifications, 'unregisterPushNotificationsAsync');
+    comSessaoSalva();
+    liberarSessao();
+    renderProvider();
+    await waitFor(() => expect(screen.getByTestId('signed').props.children).toBe('true'));
+
+    await act(async () => {
+      avisarSessaoExpirada('expirada');
+    });
+
+    await waitFor(() => expect(screen.getByTestId('signed').props.children).toBe('false'));
+    expect(SecureStore.deleteItemAsync).toHaveBeenCalledWith('user_token');
+    expect(SecureStore.deleteItemAsync).toHaveBeenCalledWith('user_data');
+    expect(Alert.alert).toHaveBeenCalledWith('Sessão expirada', 'Entre de novo para continuar.');
+    // A rota de remover push é autenticada: com o token vencido daria 401 de novo.
+    expect(unregister).not.toHaveBeenCalled();
+  });
+
+  it('conta banida: sai da sessão com o aviso de banimento', async () => {
+    jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    comSessaoSalva();
+    liberarSessao();
+    renderProvider();
+    await waitFor(() => expect(screen.getByTestId('signed').props.children).toBe('true'));
+
+    await act(async () => {
+      avisarSessaoExpirada('banida');
+    });
+
+    await waitFor(() => expect(screen.getByTestId('signed').props.children).toBe('false'));
+    expect(Alert.alert).toHaveBeenCalledWith('Conta banida', 'Sua conta foi banida por violação das nossas diretrizes.');
+  });
+});
