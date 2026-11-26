@@ -54,6 +54,11 @@ jest.mock('../../src/services/profile', () => ({
 jest.mock('../../src/services/interactions', () => ({
   ...jest.requireActual('../../src/services/interactions'),
   likeProfile: jest.fn(),
+  // A tela usa a versão com a conversa do match; aqui ela segue o likeProfile.
+  likeProfileWithMatch: jest.fn(async (id) => {
+    const match = await require('../../src/services/interactions').likeProfile(id);
+    return { match, conversationId: match ? 77 : null };
+  }),
   passProfile: jest.fn().mockResolvedValue({}),
 }));
 
@@ -180,16 +185,18 @@ describe('Discovery — redesign liquid glass', () => {
     });
     await finishSwipe();
 
-    expect(screen.getByText("It's a Match!")).toBeTruthy();
-    expect(screen.getByTestId('match-modal-user-photo').props.source.uri).toContain('ui-avatars.com');
-    expect(screen.getByTestId('match-modal-profile-photo').props.source.uri).toBe(MOCK_PROFILES[0].photo);
+    expect(screen.getByText("É um Match!")).toBeTruthy();
+    // As duas fotos lado a lado (a minha e a de quem deu match).
+    expect(screen.getByTestId('match-celebration-me')).toBeTruthy();
+    expect(screen.getByTestId('match-celebration-other')).toBeTruthy();
 
-    fireEvent.press(screen.getByTestId('btn-match-chat'));
+    fireEvent.press(screen.getByTestId('match-open-chat'));
+    // Abre direto a conversa criada pelo match.
     expect(navigation.navigate).toHaveBeenCalledWith(
       'Chat',
-      { contact: expect.objectContaining({ name: 'Julio e Talita' }) }
+      { conversationId: 77, contact: expect.objectContaining({ id: MOCK_PROFILES[0].id, name: 'Julio e Talita' }) }
     );
-    expect(screen.queryByText("It's a Match!")).toBeNull();
+    expect(screen.queryByText("É um Match!")).toBeNull();
   });
 
   it('informa falha ao curtir e avança sem exibir falso match', async () => {
@@ -205,7 +212,7 @@ describe('Discovery — redesign liquid glass', () => {
       'Não foi possível curtir',
       'Tente novamente em instantes.'
     );
-    expect(screen.queryByText("It's a Match!")).toBeNull();
+    expect(screen.queryByText("É um Match!")).toBeNull();
     expect(screen.getByTestId('discovery-name').props.children.join('')).toContain('Juliana Ferraz');
   });
 
@@ -223,7 +230,7 @@ describe('Discovery — redesign liquid glass', () => {
 
     expect(Alert.alert).not.toHaveBeenCalledWith('Não foi possível curtir', expect.anything());
     expect(consoleError).not.toHaveBeenCalledWith('Erro ao registrar curtida:', expect.anything(), expect.anything());
-    expect(screen.queryByText("It's a Match!")).toBeNull();
+    expect(screen.queryByText("É um Match!")).toBeNull();
     expect(screen.getByTestId('discovery-name').props.children.join('')).toContain('Juliana Ferraz');
     consoleError.mockRestore();
   });
@@ -369,7 +376,7 @@ describe('Discovery — redesign liquid glass', () => {
     expect(screen.getByTestId('discovery-name').props.children.join('')).toContain(MOCK_PROFILES[2].name);
 
     await act(async () => resolver(true));
-    expect(screen.getByText("It's a Match!")).toBeTruthy();
+    expect(screen.getByText("É um Match!")).toBeTruthy();
     expect(screen.getByText(new RegExp(MOCK_PROFILES[0].name))).toBeTruthy();
   });
 

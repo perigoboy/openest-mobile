@@ -21,8 +21,9 @@ import { Ionicons } from "@expo/vector-icons";
 import { Avatar, DiscoveryCard, Loader } from "../../components";
 import { useAuth } from "../../contexts/AuthContext";
 import { DEFAULT_PREFERENCES, loadPreferences } from "../../services/searchPreferences";
-import { avatarFallback, fetchCompatibleProfiles } from "../../services/discovery";
-import { isAlreadyProcessedError, likeProfile, passProfile } from "../../services/interactions";
+import { fetchCompatibleProfiles } from "../../services/discovery";
+import { isAlreadyProcessedError, likeProfileWithMatch, passProfile } from "../../services/interactions";
+import MatchCelebrationModal from "../../components/MatchCelebrationModal";
 import { CARD_SCREEN_RATIO } from "../../components/DiscoveryCard";
 import { distanceKm } from "../../services/userLocation";
 import { fetchMyProfile } from "../../services/profile";
@@ -221,8 +222,8 @@ export default function Discovery({ navigation }) {
     if (pendingIds.current.has(target.id)) return;
     pendingIds.current.add(target.id);
     try {
-      const isMatch = await likeProfile(target.id);
-      if (isMatch) setMatchProfile(target);
+      const { match, conversationId } = await likeProfileWithMatch(target.id);
+      if (match) setMatchProfile({ ...target, conversationId });
     } catch (error) {
       // "Você já curtiu este perfil." → já processado; 404 → o perfil foi
       // excluído. Nos dois casos só segue (console.error abriria a tela
@@ -282,7 +283,10 @@ export default function Discovery({ navigation }) {
 
   function openMatchChat() {
     if (navigation && typeof navigation.navigate === "function" && matchProfile) {
-      navigation.navigate("Chat", { contact: matchProfile });
+      navigation.navigate("Chat", {
+        conversationId: matchProfile.conversationId ?? undefined,
+        contact: { id: matchProfile.id, name: matchProfile.name, avatar: matchProfile.photo || null },
+      });
     }
     dismissMatch();
   }
@@ -610,59 +614,13 @@ export default function Discovery({ navigation }) {
           </View>
         </Modal>
       </SafeAreaView>
-      <Modal
+      {/* "É um Match!" no tema do app (mesmo modal de Quem curtiu você e Comunidades). */}
+      <MatchCelebrationModal
         visible={Boolean(matchProfile)}
-        transparent
-        animationType="fade"
-        statusBarTranslucent
-        onRequestClose={dismissMatch}
-      >
-        <View style={styles.matchOverlay}>
-          <View style={styles.matchModal} accessibilityViewIsModal>
-            <Text style={styles.matchTitle}>It's a Match!</Text>
-            <Text style={styles.matchSubtitle}>
-              Você e {matchProfile?.name} curtiram um ao outro.
-            </Text>
-            <View style={styles.matchPhotos}>
-              <Image
-                testID="match-modal-user-photo"
-                source={{
-                  uri:
-                    userPhoto ||
-                    (typeof user?.foto_url === "string" && user.foto_url.startsWith("http")
-                      ? user.foto_url
-                      : avatarFallback(user?.name)),
-                }}
-                style={styles.matchPhoto}
-              />
-              <View style={styles.matchHeart}>
-                <Ionicons name="heart" size={20} color={colors.onPrimary} />
-              </View>
-              <Image
-                testID="match-modal-profile-photo"
-                source={{ uri: matchProfile?.photo || avatarFallback(matchProfile?.name) }}
-                style={styles.matchPhoto}
-              />
-            </View>
-            <TouchableOpacity
-              testID="btn-match-chat"
-              style={styles.matchChatButton}
-              onPress={openMatchChat}
-              accessibilityRole="button"
-            >
-              <Text style={styles.matchChatText}>Enviar primeira mensagem</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              testID="btn-match-continue"
-              style={styles.matchContinueButton}
-              onPress={dismissMatch}
-              accessibilityRole="button"
-            >
-              <Text style={styles.matchContinueText}>Continuar descobrindo</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
+        other={{ name: matchProfile?.name, avatar: matchProfile?.photo }}
+        onOpenChat={openMatchChat}
+        onClose={dismissMatch}
+      />
     </View>
   );
 }
@@ -770,37 +728,6 @@ const createStyles = (colors) =>
       borderRadius: 34,
       backgroundColor: colors.primary,
     },
-    matchOverlay: { flex: 1, backgroundColor: colors.overlay, alignItems: "center", justifyContent: "center", padding: spacing.lg },
-    matchModal: {
-      width: "100%",
-      maxWidth: 380,
-      alignItems: "center",
-      padding: spacing.lg,
-      borderRadius: radius.xl,
-      backgroundColor: colors.surfaceElevated,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.border,
-    },
-    matchTitle: { ...typography.h1, fontSize: 28, color: colors.accent, textAlign: "center" },
-    matchSubtitle: { ...typography.body, color: colors.textSecondary, textAlign: "center", marginTop: 6 },
-    matchPhotos: { flexDirection: "row", alignItems: "center", justifyContent: "center", marginVertical: spacing.lg },
-    matchPhoto: { width: 100, height: 100, borderRadius: 50, borderWidth: 3, borderColor: colors.surfaceElevated, backgroundColor: colors.surfaceMuted },
-    matchHeart: {
-      width: 36,
-      height: 36,
-      borderRadius: 18,
-      marginHorizontal: -10,
-      zIndex: 1,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: colors.primary,
-      borderWidth: 3,
-      borderColor: colors.surfaceElevated,
-    },
-    matchChatButton: { width: "100%", backgroundColor: colors.primary, borderRadius: radius.pill, height: 50, justifyContent: "center", alignItems: "center" },
-    matchChatText: { ...typography.bodyStrong, color: colors.onPrimary },
-    matchContinueButton: { paddingVertical: 14 },
-    matchContinueText: { ...typography.label, fontSize: 14, color: colors.accent },
     reportOverlay: {
       flex: 1,
       justifyContent: "flex-end",

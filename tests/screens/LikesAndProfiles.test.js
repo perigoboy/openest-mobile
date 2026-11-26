@@ -118,6 +118,33 @@ describe("Perfil do membro (Stories + Curtir / Dar Match)", () => {
   });
 });
 
+describe("É um Match! no perfil de membro e no chat de grupo", () => {
+  it("perfil: curtir de volta abre o modal; 'Abrir chat' vai para a conversa", async () => {
+    fetchUserProfile.mockResolvedValue({ ...PERFIL_BIA, relationshipWithMe: "liked_me" });
+    likeUser.mockResolvedValue({ matched: true, status: "matched", conversationId: 55 });
+    const onClose = jest.fn();
+    comToast(<MemberProfileModal visible userId="bia" name="Bia Lima" community={{ id: 5, name: "teste2" }} onClose={onClose} />);
+    const curtirDeVolta = await screen.findByTestId("member-profile-action-like_back");
+    await act(async () => { fireEvent.press(curtirDeVolta); });
+    expect(within(screen.getByTestId("match-celebration")).getByText("É um Match!")).toBeTruthy();
+    fireEvent.press(screen.getByTestId("match-open-chat"));
+    expect(onClose).toHaveBeenCalled();
+    expect(navigateToChat).toHaveBeenCalledWith(55, expect.objectContaining({ id: "bia", name: "Bia Lima" }));
+  });
+
+  it("perfil: 'Depois' fecha só o modal e o botão vira 'Abrir chat privado'", async () => {
+    fetchUserProfile.mockResolvedValue({ ...PERFIL_BIA, relationshipWithMe: "liked_me" });
+    likeUser.mockResolvedValue({ matched: true, conversationId: 56 });
+    comToast(<MemberProfileModal visible userId="bia" name="Bia Lima" onClose={jest.fn()} />);
+    const curtirDeVolta = await screen.findByTestId("member-profile-action-like_back");
+    await act(async () => { fireEvent.press(curtirDeVolta); });
+    fireEvent.press(screen.getByTestId("match-later"));
+    expect(screen.queryByTestId("match-celebration")).toBeNull();
+    expect(screen.getByTestId("member-profile-action-chat")).toBeTruthy();
+    expect(navigateToChat).not.toHaveBeenCalled();
+  });
+});
+
 describe("Participantes da comunidade", () => {
   it("tocar num participante abre o perfil; eu mesmo não sou clicável", async () => {
     fetchMembers.mockResolvedValue([
@@ -253,11 +280,32 @@ describe("Quem curtiu você", () => {
     const alerta = jest.spyOn(Alert, "alert");
     await act(async () => { fireEvent.press(screen.getByTestId("like-match-bia")); });
     expect(likeUser).toHaveBeenCalledWith("bia", { source: "community", communityId: 5 });
-    const [titulo, , botoes] = alerta.mock.calls.at(-1);
-    expect(titulo).toBe("É um Match! 💜");
-    botoes.find((b) => b.text === "Abrir chat").onPress();
+
+    // Modal estilizado do Openest (nada de Alert nativo branco).
+    expect(alerta).not.toHaveBeenCalled();
+    const modal = screen.getByTestId("match-celebration");
+    expect(within(modal).getByText("É um Match!")).toBeTruthy();
+    expect(within(modal).getByText(/curtiram um ao outro. Agora vocês já podem conversar no privado./)).toBeTruthy();
+    expect(within(modal).getByText("Bia Lima")).toBeTruthy();
+    expect(screen.getByTestId("match-celebration-me")).toBeTruthy();
+    expect(screen.getByTestId("match-celebration-other")).toBeTruthy();
+    expect(screen.getByTestId("match-later")).toBeTruthy();
+
+    fireEvent.press(screen.getByTestId("match-open-chat"));
     expect(nav.navigate).toHaveBeenCalledWith("Chat", { conversationId: 40, contact: { id: "bia", name: "Bia Lima", avatar: null } });
+    expect(screen.queryByTestId("match-celebration")).toBeNull();
     expect(screen.getByTestId("likes-empty")).toBeTruthy();
+    alerta.mockRestore();
+  });
+
+  it("'Depois' fecha o modal do Match e fica na tela", async () => {
+    const nav = await abrir();
+    likeUser.mockResolvedValue({ matched: true, conversationId: 41 });
+    await act(async () => { fireEvent.press(screen.getByTestId("like-match-caio")); });
+    fireEvent.press(screen.getByTestId("match-later"));
+    expect(screen.queryByTestId("match-celebration")).toBeNull();
+    expect(nav.navigate).not.toHaveBeenCalledWith("Chat", expect.anything());
+    expect(screen.getByText("Bia Lima, 29")).toBeTruthy();
   });
 
   it("Ver fotos abre os Stories da pessoa", async () => {

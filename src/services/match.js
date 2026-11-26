@@ -61,7 +61,9 @@ export function normalizeEncontro(ev = {}) {
   // Evento de comunidade com presença confirmada: tem data, como um agendado.
   const comunidade = tipo === "comunidade";
   const agendado = tipo === "agendado" || comunidade;
-  const dateTime = agendado ? formatEncontroDate(ev.data_encontro) : null;
+  // Convite enviado no chat que ainda espera resposta: já tem data proposta.
+  const convite = tipo === "convite";
+  const dateTime = agendado || convite ? formatEncontroDate(ev.data_encontro) : null;
   return {
     id: ev.id, // 'match-<uuid>' | 'sched-<n>'
     rawId: String(ev.id ?? "").replace(/^(match|sched)-/, ""),
@@ -71,7 +73,7 @@ export function normalizeEncontro(ev = {}) {
     photo: resolveMediaUrl(foto) || null, // Cloudinary; Avatar faz fallback de iniciais
     local: ev.local || (agendado ? null : "A combinar via chat"),
     dateTime,
-    status: comunidade ? "Comunidade" : agendado ? "Agendado" : "A combinar",
+    status: comunidade ? "Comunidade" : agendado ? "Agendado" : convite ? (ev.confirmation === "waiting_me" ? "Convite recebido" : "Convite enviado") : "A combinar",
     communityId: comunidade && ev.communityId != null ? ev.communityId : null,
     subtitle: ev.local || (agendado ? dateTime || "Encontro agendado" : "A combinar via chat"),
     conversationId: ev.matchId ?? null,
