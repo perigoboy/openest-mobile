@@ -12,7 +12,7 @@ import { Ionicons } from "@expo/vector-icons";
 import Avatar from "./Avatar";
 import { subscribeInApp } from "../services/inAppNotifications";
 import { resolveMediaUrl } from "../utils/mediaUrl";
-import { navigateToChat } from "../routes/navigationRef";
+import { navigateToChat, navigateToCommunity } from "../routes/navigationRef";
 import { radius, spacing, typography } from "../styles/theme";
 import { useTheme, useThemedStyles } from "../contexts/ThemeContext";
 
@@ -62,6 +62,10 @@ export default function InAppNotificationBanner() {
   function handlePress() {
     const notification = current;
     hide();
+    if (notification?.communityId != null) {
+      navigateToCommunity(notification.communityId);
+      return;
+    }
     if (notification?.conversationId != null) {
       navigateToChat(notification.conversationId, {
         id: notification.userId ?? null,

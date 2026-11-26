@@ -42,6 +42,22 @@ export async function handleRealtimeEvent(event, payload, { pushRegistered }) {
   return showInAppNotification(buildInAppNotificationFromSocket(event, payload));
 }
 
+// Comunidades: "você foi adicionado" (por um Match ou pedido aprovado). Não há
+// push para isso, então o banner in-app aparece sempre (se as notificações
+// estiverem ligadas); o toque abre a comunidade.
+export async function handleCommunityAdded(payload = {}) {
+  if (payload?.community_id == null) return false;
+  if (!(await areNotificationsEnabled())) return false;
+  return showInAppNotification({
+    type: "community",
+    name: payload.name || "Comunidade",
+    message: "Você agora faz parte desta comunidade 💜",
+    avatar: null,
+    conversationId: null,
+    communityId: payload.community_id,
+  });
+}
+
 export function RealtimeProvider({ children }) {
   const { signed, user } = useAuth();
   const [connected, setConnected] = useState(false);
@@ -110,6 +126,7 @@ export function RealtimeProvider({ children }) {
     socket.on(SOCKET_EVENTS.NOTIFICATION, onNotification);
     socket.on(SOCKET_EVENTS.NEW_MATCH, onNewMatch);
     socket.on(SOCKET_EVENTS.NEW_MESSAGE, onNewMessage);
+    socket.on("community_added", handleCommunityAdded);
     setConnected(socket.connected);
 
     // Voltar do segundo plano: o socket pode ter caído em background. Religa
@@ -131,6 +148,7 @@ export function RealtimeProvider({ children }) {
       socket.off(SOCKET_EVENTS.NOTIFICATION, onNotification);
       socket.off(SOCKET_EVENTS.NEW_MATCH, onNewMatch);
       socket.off(SOCKET_EVENTS.NEW_MESSAGE, onNewMessage);
+      socket.off("community_added", handleCommunityAdded);
       appStateSub?.remove?.();
     };
   }, [signed]);

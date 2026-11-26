@@ -43,10 +43,19 @@ export function formatDateTimeLabel(date) {
   return date.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
 }
 
-export default function ScheduleModal({ visible, contactName, conversationId, otherUserId, onClose, onSubmit }) {
+// `heading`, `subtitle`, `initialTitle` e `submitLabel` deixam o mesmo modal
+// servir também para "Criar evento" da comunidade (padrão: convite do chat).
+export default function ScheduleModal({
+  visible, contactName, conversationId, otherUserId, onClose, onSubmit,
+  heading = "Agendar Encontro",
+  subtitle,
+  initialTitle,
+  submitLabel = "Enviar Convite",
+}) {
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
-  const [titulo, setTitulo] = useState(`Encontro com ${contactName || "Usuário"}`);
+  const tituloPadrao = initialTitle ?? `Encontro com ${contactName || "Usuário"}`;
+  const [titulo, setTitulo] = useState(tituloPadrao);
   const [date, setDate] = useState(null);
   const [local, setLocal] = useState("");
   const [nota, setNota] = useState("");
@@ -58,7 +67,7 @@ export default function ScheduleModal({ visible, contactName, conversationId, ot
   const minDate = useMemo(() => startOfToday(), [visible]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function reset() {
-    setTitulo(`Encontro com ${contactName || "Usuário"}`);
+    setTitulo(tituloPadrao);
     setDate(null);
     setLocal("");
     setNota("");
@@ -124,7 +133,7 @@ export default function ScheduleModal({ visible, contactName, conversationId, ot
     onSubmit?.({
       conversation_id: conversationId,
       other_user_id: otherUserId,
-      titulo: titulo.trim() || `Encontro com ${contactName || "Usuário"}`,
+      titulo: titulo.trim() || tituloPadrao,
       scheduled_at: formatDateTimeLocal(date),
       local: local.trim(),
       nota: nota.trim(),
@@ -138,7 +147,7 @@ export default function ScheduleModal({ visible, contactName, conversationId, ot
         <View style={styles.card} testID="schedule-modal">
           <View style={styles.header}>
             <Ionicons name="calendar" size={22} color={colors.primaryLight} />
-            <Text style={styles.title}>Agendar Encontro</Text>
+            <Text style={styles.title}>{heading}</Text>
             <TouchableOpacity
               testID="schedule-close"
               onPress={close}
@@ -149,7 +158,7 @@ export default function ScheduleModal({ visible, contactName, conversationId, ot
               <Ionicons name="close" size={22} color={colors.text} />
             </TouchableOpacity>
           </View>
-          <Text style={styles.subtitle}>com {contactName || "Usuário"}</Text>
+          <Text style={styles.subtitle}>{subtitle ?? `com ${contactName || "Usuário"}`}</Text>
 
           <ScrollView keyboardShouldPersistTaps="handled">
             <Text style={styles.label}>Título</Text>
@@ -206,10 +215,10 @@ export default function ScheduleModal({ visible, contactName, conversationId, ot
               onPress={handleSubmit}
               disabled={!date}
               accessibilityRole="button"
-              accessibilityLabel="Enviar convite de encontro"
+              accessibilityLabel={submitLabel === "Enviar Convite" ? "Enviar convite de encontro" : submitLabel}
               accessibilityState={{ disabled: !date }}
             >
-              <Text style={styles.submitText}>Enviar Convite</Text>
+              <Text style={styles.submitText}>{submitLabel}</Text>
             </TouchableOpacity>
           </ScrollView>
 

@@ -23,7 +23,7 @@ import { radius, spacing, typography } from "../../styles/theme";
 
 function StatusBadge({ status }) {
   const styles = useThemedStyles(createStyles);
-  const agendado = status === "Agendado";
+  const agendado = status === "Agendado" || status === "Comunidade";
   return (
     <View style={[styles.badge, agendado ? styles.badgeConfirmed : styles.badgePending]}>
       <Text style={[styles.badgeText, agendado ? styles.badgeTextConfirmed : styles.badgeTextPending]}>
@@ -48,6 +48,9 @@ function Detail({ icon, text }) {
 function EventCard({ item, onOpenChat, onGoogle, onDesistir }) {
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
+  // Evento de comunidade: o botão leva à comunidade e "Desistir" só cancela
+  // a presença (o evento continua para os outros).
+  const comunidade = item.tipo === "comunidade";
   return (
     <View style={styles.card} testID={`match-${item.id}`}>
       <View style={styles.cardTop}>
@@ -72,10 +75,10 @@ function EventCard({ item, onOpenChat, onGoogle, onDesistir }) {
           style={({ pressed }) => [styles.actionBtn, styles.chatBtn, pressed && { backgroundColor: colors.primaryPressed }]}
           onPress={() => onOpenChat(item)}
           accessibilityRole="button"
-          accessibilityLabel={`Abrir conversa com ${item.name}`}
+          accessibilityLabel={comunidade ? `Abrir a comunidade ${item.name}` : `Abrir conversa com ${item.name}`}
         >
-          <Ionicons name="chatbubble-ellipses-outline" size={16} color={colors.onPrimary} />
-          <Text style={styles.chatBtnText}>Abrir chat</Text>
+          <Ionicons name={comunidade ? "people-outline" : "chatbubble-ellipses-outline"} size={16} color={colors.onPrimary} />
+          <Text style={styles.chatBtnText}>{comunidade ? "Abrir comunidade" : "Abrir chat"}</Text>
         </Pressable>
 
         {item.googleUrl ? (
@@ -96,9 +99,9 @@ function EventCard({ item, onOpenChat, onGoogle, onDesistir }) {
           style={({ pressed }) => [styles.actionBtn, styles.ghostBtn, pressed && styles.pressedSoft]}
           onPress={() => onDesistir(item)}
           accessibilityRole="button"
-          accessibilityLabel={`Desistir do encontro com ${item.name}`}
+          accessibilityLabel={comunidade ? `Cancelar presença no evento ${item.titulo || item.name}` : `Desistir do encontro com ${item.name}`}
         >
-          <Text style={styles.desistirText}>Desistir</Text>
+          <Text style={styles.desistirText}>{comunidade ? "Cancelar presença" : "Desistir"}</Text>
         </Pressable>
       </View>
     </View>
@@ -142,6 +145,10 @@ export default function Encontros({ navigation }) {
 
   const openChat = useCallback(
     (item) => {
+      if (item?.tipo === "comunidade" && item.communityId != null) {
+        navigation?.navigate?.("CommunityEvents", { communityId: item.communityId });
+        return;
+      }
       if (item?.conversationId != null) {
         navigation?.navigate?.("Chat", {
           conversationId: item.conversationId,
@@ -159,13 +166,16 @@ export default function Encontros({ navigation }) {
   }, []);
 
   const handleDesistir = useCallback((item) => {
+    const comunidade = item?.tipo === "comunidade";
     Alert.alert(
-      "Desistir do encontro",
-      `Remover o encontro com ${item.name} da sua lista?`,
+      comunidade ? "Cancelar presença" : "Desistir do encontro",
+      comunidade
+        ? `Cancelar sua presença em “${item.titulo || item.name}”? O evento continua para os outros.`
+        : `Remover o encontro com ${item.name} da sua lista?`,
       [
-        { text: "Cancelar", style: "cancel" },
+        { text: comunidade ? "Voltar" : "Cancelar", style: "cancel" },
         {
-          text: "Desistir",
+          text: comunidade ? "Cancelar presença" : "Desistir",
           style: "destructive",
           onPress: async () => {
             try {
