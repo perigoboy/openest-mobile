@@ -11,7 +11,9 @@
 // O que sobra ganha a própria foto desfocada e escurecida ao fundo, como o
 // Instagram faz com fotos que não são 9:16.
 //
-// As fotos vêm da API na hora de abrir (GET /api/conversas/:id/perfil).
+// As fotos vêm da API na hora de abrir (GET /api/conversas/:id/perfil) ou,
+// com `loadProfile`, de outra fonte (ex.: perfil de um membro de comunidade).
+// `footer(profile)` desenha um rodapé sobre a foto (nome, bio e ações).
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -107,7 +109,16 @@ function Backdrop({ uri, width, height }) {
   );
 }
 
-function StoriesViewer({ conversationId, contactName, contactPhoto, onClose, durationMs = STORY_DURATION_MS }) {
+function StoriesViewer({
+  conversationId,
+  contactName,
+  contactPhoto,
+  onClose,
+  loadProfile,
+  footer,
+  closeLabel = "Fechar fotos e voltar para a conversa",
+  durationMs = STORY_DURATION_MS,
+}) {
   const insets = useSafeAreaInsets();
   const janela = useWindowDimensions();
   const { colors } = useTheme();
@@ -122,10 +133,13 @@ function StoriesViewer({ conversationId, contactName, contactPhoto, onClose, dur
   const progress = useRef(new Animated.Value(0)).current;
   // Onde a barra parou ao segurar, e de qual foto (trocar de foto zera).
   const pausedRef = useRef({ index: -1, value: 0 });
+  const loadRef = useRef(loadProfile);
+  loadRef.current = loadProfile;
 
   useEffect(() => {
     let cancelled = false;
-    fetchConversationProfile(conversationId)
+    const carregar = loadRef.current || (() => fetchConversationProfile(conversationId));
+    carregar()
       .then((profile) => {
         if (!cancelled) setState({ status: "ready", profile, gone: false });
       })
@@ -386,13 +400,31 @@ function StoriesViewer({ conversationId, contactName, contactPhoto, onClose, dur
               onPress={onClose}
               style={({ pressed }) => [styles.close, pressed && styles.pressed]}
               accessibilityRole="button"
-              accessibilityLabel="Fechar fotos e voltar para a conversa"
+              accessibilityLabel={closeLabel}
               hitSlop={10}
             >
               <Ionicons name="close" size={26} color={WHITE} />
             </Pressable>
           </View>
         </View>
+
+        {/* Rodapé opcional (perfil de membro): nome, bio e ação sobre a foto. */}
+        {footer && state.status === "ready" ? (
+          <>
+            <LinearGradient
+              colors={["rgba(0,0,0,0)", "rgba(0,0,0,0.55)", "rgba(0,0,0,0.88)"]}
+              style={[styles.bottomShade, { height: insets.bottom + 260 }]}
+              pointerEvents="none"
+            />
+            <View
+              style={[styles.footer, { left: frame.left, width: frame.width, paddingBottom: insets.bottom + spacing.md }]}
+              pointerEvents="box-none"
+              testID="stories-footer"
+            >
+              {footer(profile)}
+            </View>
+          </>
+        ) : null}
       </View>
     </Modal>
   );
@@ -429,6 +461,17 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     right: 0,
+  },
+  bottomShade: {
+    position: "absolute",
+    bottom: 0,
+    left: 0,
+    right: 0,
+  },
+  footer: {
+    position: "absolute",
+    bottom: 0,
+    paddingHorizontal: spacing.md,
   },
   top: {
     position: "absolute",

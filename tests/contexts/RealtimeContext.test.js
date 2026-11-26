@@ -4,7 +4,8 @@ import React from "react";
 import { Text } from "react-native";
 import { act, render, screen, waitFor } from "@testing-library/react-native";
 import * as SecureStore from "expo-secure-store";
-import { RealtimeProvider, handleRealtimeEvent, isMockToken, useRealtime } from "../../src/contexts/RealtimeContext";
+import { RealtimeProvider, handleLikeReceived, handleRealtimeEvent, isMockToken, useRealtime } from "../../src/contexts/RealtimeContext";
+import { getLikesCount, setLikesCount } from "../../src/services/likes";
 import { __mockSocket as socket, connectSocket, disconnectSocket } from "../../src/services/socket";
 import {
   areNotificationsEnabled,
@@ -37,6 +38,7 @@ jest.mock("../../src/services/socket", () => {
     SOCKET_EVENTS: {
       NOTIFICATION: "notification",
       NEW_MATCH: "new_match",
+      NEW_LIKE_RECEIVED: "new_like_received",
       NEW_MESSAGE: "new_message",
       MESSAGE_DELIVERED_ACK: "message_delivered_ack",
       MARK_MESSAGES_READ: "mark_messages_read",
@@ -244,5 +246,45 @@ describe("ACK global de entrega", () => {
     await montarLogado();
     act(() => socket.fire("new_message", { id: 9 }));
     expect(socket.emit).not.toHaveBeenCalled();
+  });
+});
+
+describe("Curtida recebida (new_like_received)", () => {
+  const CURTIDA = {
+    fromUser: { id: "bia", name: "Bia Lima", avatar: "https://res.cloudinary.com/x/bia.jpg" },
+    source: "community",
+    communityName: "teste2",
+    count: 4,
+  };
+
+  it("atualiza o contador na hora e mostra o aviso clicável de curtida", async () => {
+    setLikesCount(0);
+    areNotificationsEnabled.mockResolvedValue(true);
+    await handleLikeReceived(CURTIDA);
+    expect(getLikesCount()).toBe(4);
+    expect(showInAppNotification).toHaveBeenCalledWith(expect.objectContaining({
+      type: "like",
+      name: "Bia Lima curtiu seu perfil!",
+      message: "Pela comunidade teste2 · toque para ver",
+      avatar: "https://res.cloudinary.com/x/bia.jpg",
+    }));
+  });
+
+  it("com as notificações desligadas só atualiza o contador", async () => {
+    setLikesCount(0);
+    areNotificationsEnabled.mockResolvedValue(false);
+    await handleLikeReceived({ ...CURTIDA, count: 2 });
+    expect(getLikesCount()).toBe(2);
+    expect(showInAppNotification).not.toHaveBeenCalled();
+  });
+
+  it("o provider escuta o evento do socket", async () => {
+    SecureStore.getItemAsync.mockResolvedValue("jwt-real");
+    registerForPushNotificationsAsync.mockResolvedValue(null);
+    areNotificationsEnabled.mockResolvedValue(true);
+    renderProvider();
+    await waitFor(() => expect(socket.on).toHaveBeenCalledWith("new_like_received", expect.any(Function)));
+    await act(async () => { socket.fire("new_like_received", { ...CURTIDA, count: 7 }); });
+    expect(getLikesCount()).toBe(7);
   });
 });

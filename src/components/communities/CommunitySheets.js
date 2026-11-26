@@ -1,5 +1,6 @@
 // Folhas e modais das Comunidades (mobile): lista de Matches com seleção,
 // "Adicionar Matches", novo grupo e participantes (com pedidos de entrada).
+// Tocar num participante abre o perfil dele (Stories + Curtir / Dar Match).
 import React, { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
@@ -29,6 +30,8 @@ import {
   rejectRequest,
 } from "../../services/communities";
 import { ProfileBadge, participantes } from "./CommunityBits";
+import MemberProfileModal from "../MemberProfileModal";
+import { useAuth } from "../../contexts/AuthContext";
 
 const normalizar = (t = "") => String(t).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
 
@@ -250,6 +253,9 @@ function MembersContent({ community, onClose, onChanged }) {
   const [versao, setVersao] = useState(0);
   const [ocupado, setOcupado] = useState(null);
   const [erro, setErro] = useState("");
+  const [perfil, setPerfil] = useState(null);
+  const { user } = useAuth();
+  const meuId = user?.id != null ? String(user.id) : "";
 
   useEffect(() => {
     let ativo = true;
@@ -310,18 +316,39 @@ function MembersContent({ community, onClose, onChanged }) {
           </>
         ) : null}
         <Text style={styles.sectionTitle}>{estado.loading ? "Carregando…" : participantes(estado.members.length)}</Text>
-        {estado.members.map((m) => (
-          <View key={m.id} style={styles.memberRow}>
-            <Avatar uri={m.avatar} name={m.name} size={40} />
-            <View style={styles.matchTexts}>
-              <Text style={styles.matchName} numberOfLines={1}>{m.name}</Text>
-              <ProfileBadge label={m.relationship_label} />
-            </View>
-            {m.role === "admin" ? <Text style={styles.adminTag}>Admin</Text> : null}
-          </View>
-        ))}
+        {estado.members.map((m) => {
+          const souEu = String(m.id) === meuId;
+          return (
+            <Pressable
+              key={m.id}
+              testID={`member-${m.id}`}
+              onPress={souEu ? undefined : () => setPerfil(m)}
+              disabled={souEu}
+              style={({ pressed }) => [styles.memberRow, pressed && styles.pressed]}
+              accessibilityRole={souEu ? undefined : "button"}
+              accessibilityLabel={souEu ? `${m.name} (você)` : `Ver perfil de ${m.name}`}
+            >
+              <Avatar uri={m.avatar} name={m.name} size={40} />
+              <View style={styles.matchTexts}>
+                <Text style={styles.matchName} numberOfLines={1}>{souEu ? `${m.name} (você)` : m.name}</Text>
+                <ProfileBadge label={m.relationship_label} />
+              </View>
+              {m.role === "admin" ? <Text style={styles.adminTag}>Admin</Text> : null}
+              {souEu ? null : <Ionicons name="chevron-forward" size={18} color={colors.textTertiary} />}
+            </Pressable>
+          );
+        })}
         {erro ? <Text style={styles.error}>{erro}</Text> : null}
       </ScrollView>
+      {/* Dentro da folha (Modal aninhado): abre por cima dela no Android e no iOS. */}
+      <MemberProfileModal
+        visible={!!perfil}
+        userId={perfil?.id}
+        name={perfil?.name}
+        avatar={perfil?.avatar}
+        community={{ id: community.id, name: community.name }}
+        onClose={() => setPerfil(null)}
+      />
     </BottomSheet>
   );
 }

@@ -14,6 +14,7 @@ import {
   apiError, createCommunityEvent, deleteCommunityEvent, fetchCommunity, fetchCommunityEvents, rsvpCommunityEvent,
 } from "../../services/communities";
 import { formatarDataEvento } from "../../components/communities/CommunityBits";
+import { ConfirmedPreview, WhoIsGoingSheet } from "../../components/ConfirmedUsers";
 
 const diaEMes = (valor) => {
   const d = new Date(valor);
@@ -21,7 +22,9 @@ const diaEMes = (valor) => {
   return { dia: String(d.getDate()).padStart(2, "0"), mes: d.toLocaleString("pt-BR", { month: "short" }).replace(".", "") };
 };
 
-function EventCard({ evento, passado, podeApagar, ocupado, onRsvp, onApagar, styles, colors }) {
+function EventCard({ evento, passado, podeApagar, ocupado, onRsvp, onApagar, onVerConfirmados, styles, colors }) {
+  const confirmados = Array.isArray(evento.confirmedUsers) ? evento.confirmedUsers : [];
+  const total = evento.confirmedCount ?? evento.going_count ?? confirmados.length;
   const { dia, mes } = diaEMes(evento.event_date);
   return (
     <View style={[styles.card, passado && styles.cardPast]} testID={`community-event-${evento.id}`}>
@@ -34,7 +37,22 @@ function EventCard({ evento, passado, podeApagar, ocupado, onRsvp, onApagar, sty
         <Text style={styles.cardLine}><Ionicons name="time-outline" size={13} color={colors.textSecondary} /> {formatarDataEvento(evento.event_date)}</Text>
         {evento.location ? <Text style={styles.cardLine}><Ionicons name="location-outline" size={13} color={colors.textSecondary} /> {evento.location}</Text> : null}
         {evento.description ? <Text style={styles.cardDescription}>{evento.description}</Text> : null}
-        <Text style={styles.cardCount}>{evento.going_count} confirmado{evento.going_count === 1 ? "" : "s"}</Text>
+        <Pressable
+          onPress={confirmados.length ? () => onVerConfirmados(evento) : undefined}
+          disabled={!confirmados.length}
+          hitSlop={6}
+          accessibilityRole={confirmados.length ? "button" : undefined}
+          testID={`event-count-${evento.id}`}
+        >
+          <Text style={styles.cardCount}>{total} confirmado{total === 1 ? "" : "s"}</Text>
+        </Pressable>
+        {/* Quem vai: avatares + nomes; toque abre a lista completa. */}
+        <ConfirmedPreview
+          users={confirmados}
+          prefix={passado ? "Foram" : "Vão"}
+          onPress={() => onVerConfirmados(evento)}
+          testID={`event-going-${evento.id}`}
+        />
         <View style={styles.cardActions}>
           {!passado ? (
             <Pressable
@@ -71,6 +89,7 @@ function Events({ communityId, navigation }) {
   const [versao, setVersao] = useState(0);
   const [criando, setCriando] = useState(false);
   const [ocupado, setOcupado] = useState(null);
+  const [quemVai, setQuemVai] = useState(null); // evento com a lista "Quem vai" aberta
 
   const recarregar = useCallback(() => setVersao((v) => v + 1), []);
 
@@ -149,6 +168,7 @@ function Events({ communityId, navigation }) {
       ocupado={ocupado === e.id}
       onRsvp={rsvp}
       onApagar={apagar}
+      onVerConfirmados={setQuemVai}
       styles={styles}
       colors={colors}
     />
@@ -195,6 +215,13 @@ function Events({ communityId, navigation }) {
         submitLabel="Criar evento"
         onClose={() => setCriando(false)}
         onSubmit={criar}
+      />
+      <WhoIsGoingSheet
+        visible={!!quemVai}
+        users={quemVai?.confirmedUsers || []}
+        subtitle={quemVai ? `${quemVai.title} · ${(quemVai.confirmedUsers || []).length} confirmado${(quemVai.confirmedUsers || []).length === 1 ? "" : "s"}` : undefined}
+        community={comunidade ? { id: comunidade.id, name: comunidade.name } : { id: communityId }}
+        onClose={() => setQuemVai(null)}
       />
     </SafeAreaView>
   );

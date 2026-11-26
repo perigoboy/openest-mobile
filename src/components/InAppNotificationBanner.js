@@ -12,7 +12,7 @@ import { Ionicons } from "@expo/vector-icons";
 import Avatar from "./Avatar";
 import { subscribeInApp } from "../services/inAppNotifications";
 import { resolveMediaUrl } from "../utils/mediaUrl";
-import { navigateToChat, navigateToCommunity } from "../routes/navigationRef";
+import { navigateToChat, navigateToCommunity, navigateToLikes } from "../routes/navigationRef";
 import { radius, spacing, typography } from "../styles/theme";
 import { useTheme, useThemedStyles } from "../contexts/ThemeContext";
 
@@ -62,6 +62,10 @@ export default function InAppNotificationBanner() {
   function handlePress() {
     const notification = current;
     hide();
+    if (notification?.type === "like") {
+      navigateToLikes();
+      return;
+    }
     if (notification?.communityId != null) {
       navigateToCommunity(notification.communityId);
       return;
@@ -77,7 +81,7 @@ export default function InAppNotificationBanner() {
 
   if (!current) return null;
 
-  const isMatch = current.type === "match";
+  const isMatch = current.type === "match" || current.type === "like";
   const title = current.name || (isMatch ? "Novo match" : "Nova mensagem");
 
   return (
@@ -90,7 +94,7 @@ export default function InAppNotificationBanner() {
         activeOpacity={0.9}
         onPress={handlePress}
         accessibilityRole="button"
-        accessibilityLabel={`${title}: ${current.message}. Toque para abrir a conversa.`}
+        accessibilityLabel={`${title}: ${current.message}. ${current.type === "like" ? "Toque para ver quem curtiu você." : "Toque para abrir a conversa."}`}
         style={styles.banner}
       >
         <View>

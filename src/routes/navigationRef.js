@@ -12,6 +12,13 @@ export function navigateToChat(conversationId, contact) {
   return true;
 }
 
+// Abre "Quem curtiu você" (toque no aviso de nova curtida).
+export function navigateToLikes() {
+  if (!navigationRef.isReady()) return false;
+  navigationRef.navigate("Likes", { from: "Matches" });
+  return true;
+}
+
 // Abre o hub de uma comunidade (ex.: toque no aviso "você foi adicionado").
 export function navigateToCommunity(communityId) {
   if (!navigationRef.isReady() || communityId == null || communityId === "") return false;

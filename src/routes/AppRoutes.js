@@ -23,6 +23,7 @@ import Communities from "../screens/Communities";
 import CommunityHub from "../screens/Communities/CommunityHub";
 import CommunityChat from "../screens/Communities/CommunityChat";
 import CommunityEvents from "../screens/Communities/CommunityEvents";
+import Likes from "../screens/Likes";
 
 const Tab = createBottomTabNavigator();
 
@@ -54,7 +55,7 @@ const SHORT_LABELS = { ...TAB_LABELS, Settings: "Ajustes" };
 const VISIBLE_TABS = ["Discovery", "Matches", "Encontros", "Profile", "Settings"];
 const FULLSCREEN_ROUTES = [
   "Chat", "SearchPreferences", "PhotoVerification",
-  "Communities", "Community", "CommunityChat", "CommunityEvents",
+  "Communities", "Community", "CommunityChat", "CommunityEvents", "Likes",
 ];
 const HIDDEN_TAB = { tabBarButton: () => null, tabBarStyle: { display: "none" } };
 
@@ -147,6 +148,8 @@ export default function AppRoutes() {
       <Tab.Screen name="Community" component={CommunityHub} options={{ ...HIDDEN_TAB, title: "Comunidade" }} />
       <Tab.Screen name="CommunityChat" component={CommunityChat} options={{ ...HIDDEN_TAB, title: "Grupo" }} />
       <Tab.Screen name="CommunityEvents" component={CommunityEvents} options={{ ...HIDDEN_TAB, title: "Eventos" }} />
+      {/* "Quem curtiu você" (atalho em Conversas/Comunidades e no aviso de curtida). */}
+      <Tab.Screen name="Likes" component={Likes} options={{ ...HIDDEN_TAB, title: "Quem curtiu você" }} />
     </Tab.Navigator>
   );
 }

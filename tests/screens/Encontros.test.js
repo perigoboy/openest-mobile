@@ -1,10 +1,11 @@
 import React from "react";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import { Alert, Linking, StyleSheet } from "react-native";
 import Encontros from "../../src/screens/Encontros";
 import { fetchMatches, cancelEncontro } from "../../src/services/match";
 
 jest.mock("../../src/services/match", () => ({
+  ...jest.requireActual("../../src/services/match"),
   fetchMatches: jest.fn(),
   cancelEncontro: jest.fn(),
 }));
@@ -138,5 +139,49 @@ describe("Encontros — 1:1 x evento de comunidade", () => {
     expect(cancelEncontro).toHaveBeenCalledWith(COMUNIDADE);
     await waitFor(() => expect(screen.queryByTestId("match-comm-12")).toBeNull());
     alerta.mockRestore();
+  });
+});
+
+describe("Encontros — quem confirmou presença", () => {
+  const eu = { id: "me", name: "Teste Tres", avatar: null, is_me: true };
+  const regis = { id: "regis", name: "Regis", avatar: null, is_me: false };
+
+  it("evento de comunidade: avatares e nomes; a lista 'Quem vai' mostra todos", async () => {
+    fetchMatches.mockResolvedValue([{
+      ...COMUNIDADE,
+      confirmedCount: 3,
+      confirmedUsers: [{ id: "a", name: "Ana" }, { id: "b", name: "Bia", relationship_label: "Casal" }, { id: "c", name: "Caio" }],
+    }]);
+    await renderScreen();
+    const linha = screen.getByTestId("encontro-going-comm-12");
+    expect(linha).toHaveTextContent(/Vão: Ana, Bia e Caio/);
+    fireEvent.press(linha);
+    const folha = await screen.findByTestId("who-is-going-sheet");
+    expect(within(folha).getByText("Happy hour dos casais · 3 confirmados")).toBeTruthy();
+    expect(within(folha).getByText("Bia")).toBeTruthy();
+    expect(within(folha).getByText("Casal")).toBeTruthy();
+  });
+
+  it("1:1: 'Confirmado por você e X' ou 'Aguardando resposta de X', com os dois avatares", async () => {
+    fetchMatches.mockResolvedValue([
+      { ...AGENDADO, confirmation: "confirmed", participants: [{ ...eu, status: "confirmed" }, { ...regis, status: "confirmed" }] },
+      { ...MATCH, confirmation: "waiting_them", participants: [{ ...eu, status: "confirmed" }, { id: "ana", name: "Ana", status: "pending" }] },
+    ]);
+    await renderScreen();
+    expect(screen.getByTestId("encontro-confirmacao-sched-3")).toHaveTextContent(/Confirmado por você e Regis/);
+    expect(screen.getByTestId("encontro-confirmacao-match-abc")).toHaveTextContent(/Aguardando resposta de Ana/);
+
+    fireEvent.press(screen.getByTestId("encontro-confirmacao-match-abc"));
+    const folha = await screen.findByTestId("who-is-going-sheet");
+    expect(within(folha).getByText("Participantes")).toBeTruthy();
+    expect(within(folha).getByText("Aguardando")).toBeTruthy();
+  });
+
+  it("frase1a1 cobre todos os estados", () => {
+    const { frase1a1 } = jest.requireActual("../../src/services/match");
+    const item = { participants: [eu, regis] };
+    expect(frase1a1({ ...item, confirmation: "waiting_me" })).toBe("Regis confirmou · falta sua resposta");
+    expect(frase1a1({ ...item, confirmation: "none" })).toBe("Ninguém confirmou ainda · combinem pelo chat");
+    expect(frase1a1({ ...item })).toBeNull();
   });
 });
