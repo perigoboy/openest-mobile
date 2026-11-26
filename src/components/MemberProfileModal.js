@@ -133,7 +133,8 @@ function MemberProfile({ userId, name, avatar, community, onClose, onRelationCha
             disabled={pronto || enviando}
             style={({ pressed }) => [
               styles.action,
-              { backgroundColor: destaque ? colors.success : pronto ? "rgba(255,255,255,0.18)" : colors.primary },
+              // Verde escuro (successDark): texto branco com 4,7:1 (o success dava 2,7:1).
+              { backgroundColor: destaque ? colors.successDark || colors.success : pronto ? "rgba(255,255,255,0.18)" : colors.primary },
               pressed && styles.pressed,
             ]}
             accessibilityRole="button"
@@ -145,7 +146,7 @@ function MemberProfile({ userId, name, avatar, community, onClose, onRelationCha
             ) : (
               <>
                 <Ionicons name={acao.icon} size={20} color={WHITE} />
-                <Text style={styles.actionText}>{acao.label}</Text>
+                <Text style={styles.actionText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>{acao.label}</Text>
               </>
             )}
           </Pressable>

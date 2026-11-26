@@ -128,6 +128,15 @@ describe("Comunidades — lista", () => {
     await waitFor(() => expect(listCommunities.mock.calls.length).toBeGreaterThanOrEqual(2));
   });
 
+  it("cabeçalho em telas estreitas: título e 'Nova' ficam em uma linha (sem 'Comunida/des')", async () => {
+    montar(Communities, {});
+    await screen.findByText("Casais do Recife");
+    const titulo = screen.getByTestId("communities-title");
+    expect(titulo.props.numberOfLines).toBe(1);
+    expect(titulo.props.adjustsFontSizeToFit).toBe(true);
+    expect(screen.getByText("Nova").props.numberOfLines).toBe(1);
+  });
+
   it("botão Voltar leva para Conversas", async () => {
     const nav = montar(Communities, {});
     await screen.findByText("Casais do Recife");
