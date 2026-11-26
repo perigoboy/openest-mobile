@@ -6,6 +6,7 @@ import {
   hasNetworkErrorHandler,
 } from './networkErrors';
 import { getApiUrl } from '../config/apiUrl';
+import { tratarNaoAutorizado } from './session';
 
 // 10 s: sem resposta, desiste em vez de travar o login indefinidamente.
 export const API_TIMEOUT_MS = 10000;
@@ -45,6 +46,8 @@ api.interceptors.request.use(
 // Requisições de segundo plano podem pular o banner com
 // `{ skipGlobalErrorHandler: true }` no config do axios.
 export function handleResponseError(error) {
+  // Token vencido/inválido ou conta banida: encerra a sessão (ver session.js).
+  tratarNaoAutorizado(error);
   const kind = classifyNetworkError(error);
   if (kind && error && typeof error === 'object') {
     error.networkErrorKind = kind;

@@ -26,8 +26,17 @@ export default function Login({ navigation }) {
     try {
       await signIn(email, password);
     } catch (error) {
+      const status = error?.response?.status;
+      const mensagemDaApi = error?.response?.data?.message || error?.response?.data?.error;
       if (classifyNetworkError(error)) {
         Alert.alert("Sem conexão com o servidor", getServerUnreachableMessage());
+      } else if (status === 429) {
+        // Muitas senhas erradas seguidas (antes aparecia "credenciais" mesmo
+        // com a senha certa durante o bloqueio).
+        Alert.alert("Muitas tentativas", mensagemDaApi || "Aguarde alguns minutos e tente de novo.");
+      } else if (status === 403) {
+        // Conta banida: mostra o motivo em vez de "confira a senha".
+        Alert.alert("Acesso negado", mensagemDaApi || "Esta conta não pode entrar.");
       } else {
         Alert.alert("Erro no login", "Verifique suas credenciais e tente novamente.");
       }
