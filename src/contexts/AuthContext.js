@@ -146,16 +146,24 @@ export function AuthProvider({ children }) {
   // Atualiza o usuário logado em memória + SecureStore (foto, nome, etc.).
   // Usado pela tela de Perfil ao salvar/enviar foto, para o avatar do topo da
   // Descoberta e o do Perfil refletirem a mudança na hora.
+  // Updater PURO: a gravação no SecureStore fica no efeito logo abaixo.
   async function updateUser(partial) {
     if (!partial || typeof partial !== "object") return;
-    setUser((current) => {
-      const next = comAvatar({ ...(current || {}), ...partial });
-      SecureStore.setItemAsync("user_data", JSON.stringify(next)).catch((error) =>
-        console.error("Erro ao salvar dados do usuário:", error)
-      );
-      return next;
-    });
+    setUser((current) => comAvatar({ ...(current || {}), ...partial }));
   }
+
+  // Sessão alterada (updateUser, login...) → salva no SecureStore. Antes a
+  // gravação ficava DENTRO do updater do setUser, que o React roda durante a
+  // renderização (e duas vezes no StrictMode). Sem usuário (logout ou sessão
+  // expirada) não grava nada.
+  useEffect(() => {
+    if (loading || !user) return;
+    // Salvar é só conveniência: nenhum erro do armazenamento (síncrono ou não)
+    // pode derrubar o AuthProvider — e com ele o app inteiro.
+    Promise.resolve()
+      .then(() => SecureStore.setItemAsync("user_data", JSON.stringify(user)))
+      .catch((error) => console.error("Erro ao salvar dados do usuário:", error));
+  }, [user, loading]);
 
   // Foto do usuário logado: o login devolvia só { id, name, email } e a sessão
   // ficava sem foto_url/photos (o "É um Match!" caía nas iniciais). Ao abrir
