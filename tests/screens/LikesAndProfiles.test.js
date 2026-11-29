@@ -315,6 +315,52 @@ describe("Quem curtiu você", () => {
     expect(await screen.findByTestId("member-profile-action-like_back")).toBeTruthy();
   });
 
+  it("Passar/Dar Match com a faixa de Conversas montada: contador acompanha SEM 'Cannot update a component (LikesBanner)'", async () => {
+    // No app, a aba Conversas (com o <LikesBanner>) continua montada enquanto
+    // "Quem curtiu você" está aberta. Antes o contador era publicado DENTRO do
+    // updater do setLikes, durante a renderização de <Likes>.
+    const erros = jest.spyOn(console, "error").mockImplementation(() => {});
+    // Igual ao serviço real: buscar a lista também publica o contador.
+    fetchReceivedLikes.mockImplementation(async () => {
+      setLikesCount(LIKES.length);
+      return { count: LIKES.length, likes: LIKES };
+    });
+    likeUser.mockResolvedValue({ matched: true, conversationId: 40 });
+    const navigation = { navigate: jest.fn(), addListener: jest.fn(() => jest.fn()) };
+    comToast(
+      <>
+        <LikesBanner onPress={jest.fn()} />
+        <Likes navigation={navigation} route={{ params: { from: "Matches" } }} />
+      </>
+    );
+    await screen.findByText("Bia Lima, 29");
+    await waitFor(() => expect(screen.getByTestId("likes-count")).toHaveTextContent("2"));
+
+    await act(async () => { fireEvent.press(screen.getByTestId("like-pass-caio")); });
+    expect(screen.getByTestId("likes-count")).toHaveTextContent("1");
+    await act(async () => { fireEvent.press(screen.getByTestId("like-match-bia")); });
+    expect(screen.queryByTestId("likes-count")).toBeNull(); // 0 → a faixa some
+
+    const renderizacao = erros.mock.calls.filter((args) => /Cannot update a component/.test(String(args[0])));
+    expect(renderizacao).toEqual([]);
+    erros.mockRestore();
+  });
+
+  it("erro ao carregar NÃO zera o contador das outras telas", async () => {
+    setLikesCount(4);
+    fetchReceivedLikes.mockRejectedValue(new Error("offline"));
+    const navigation = { navigate: jest.fn(), addListener: jest.fn(() => jest.fn()) };
+    comToast(
+      <>
+        <LikesBanner onPress={jest.fn()} />
+        <Likes navigation={navigation} route={{ params: { from: "Matches" } }} />
+      </>
+    );
+    await waitFor(() => expect(fetchReceivedLikes).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.getByTestId("likes-count")).toHaveTextContent("4");
+  });
+
   it("atalhos: banner em Conversas e indicador em Comunidades com o contador ao vivo", async () => {
     const abrirLista = jest.fn();
     render(
