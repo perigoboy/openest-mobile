@@ -121,6 +121,19 @@ describe("cancelEncontro (Desistir)", () => {
     await expect(cancelEncontro({ tipo: "match" })).rejects.toThrow(/identificar o encontro/i);
     expect(api.delete).not.toHaveBeenCalled();
   });
+
+  it("desistir de um encontro marcado chama SÓ o cancelamento — nunca a rota de desfazer match", async () => {
+    api.delete.mockResolvedValue({ data: { success: true, status: "cancelado" } });
+    await cancelEncontro({ tipo: "agendado", id: "sched-9", conversationId: 4, otherUserId: "U2" });
+    expect(api.delete).toHaveBeenCalledTimes(1);
+    expect(api.delete.mock.calls[0][0]).toBe("/api/events/cancelar/sched-9");
+    expect(api.delete.mock.calls.some(([url]) => /\/match$|\/conversas\//.test(url))).toBe(false);
+  });
+
+  it("404 (o outro lado já desmarcou) chega para a tela decidir", async () => {
+    api.delete.mockRejectedValue(Object.assign(new Error("404"), { response: { status: 404 } }));
+    await expect(cancelEncontro({ tipo: "agendado", id: "sched-9", otherUserId: "U2" })).rejects.toMatchObject({ response: { status: 404 } });
+  });
 });
 
 describe("agenda do encontro", () => {

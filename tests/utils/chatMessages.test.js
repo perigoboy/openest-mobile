@@ -246,10 +246,37 @@ describe("convite de encontro", () => {
     expect(m.inviteStatus).toBeNull();
   });
 
-  it("inviteStatusFromText reconhece aceite/recusado", () => {
+  it("inviteStatusFromText reconhece aceite/recusado/cancelado e encontro desmarcado", () => {
     expect(inviteStatusFromText("✅ Convite Aceite!")).toBe("accepted");
     expect(inviteStatusFromText("❌ Convite Recusado")).toBe("rejected");
+    expect(inviteStatusFromText("❌ Convite Cancelado")).toBe("canceled");
+    expect(inviteStatusFromText("❌ Encontro Cancelado")).toBe("meeting_canceled");
     expect(inviteStatusFromText("oi")).toBeNull();
+  });
+
+  it("encontro marcado que foi desmarcado (invite_updated 'cancelado'): vira 'Encontro cancelado', sem card", () => {
+    const encontro = normalizeMessage({ id: 3, sender_id: ME, content: `${MEETING_TAG}{"local":"Centro"}` }, ME);
+    expect(encontro.meeting).toEqual({ local: "Centro" });
+    const desmarcado = applyInviteResponse([encontro], "3", "cancelado", { content: "❌ Encontro Cancelado", meeting: null });
+    expect(desmarcado[0].text).toBe("❌ Encontro Cancelado");
+    expect(desmarcado[0].inviteStatus).toBe("meeting_canceled");
+    expect(desmarcado[0].meeting).toBeNull();
+    expect(messagePreviewLabel(desmarcado[0])).toBe("Encontro cancelado");
+
+    // Convite cancelado por quem convidou (antes aparecia "Convite recusado").
+    const convite = normalizeMessage({ id: 4, sender_id: ME, content: buildInviteMessage(payload) }, ME);
+    const cancelado = applyInviteResponse([convite], "4", "cancelado", { content: "❌ Convite Cancelado" });
+    expect(cancelado[0].inviteStatus).toBe("canceled");
+    expect(messagePreviewLabel(cancelado[0])).toBe("Convite cancelado");
+    // Sem o texto da API, "cancelado" nunca vira "recusado".
+    expect(applyInviteResponse([convite], "4", "cancelado")[0].inviteStatus).toBe("canceled");
+
+    // Vindo do histórico (GET das mensagens).
+    expect(normalizeMessage({ id: 5, sender_id: "u2", content: "❌ Encontro Cancelado" }, ME).inviteStatus).toBe("meeting_canceled");
+    // Citação de um aviso desses (a API manda o texto curto).
+    expect(replyQuoteText({ type: "invite_answer", content: "Encontro cancelado" })).toBe("Encontro cancelado");
+    expect(replyQuoteText({ type: "invite_answer", content: "Convite cancelado" })).toBe("Convite cancelado");
+    expect(replyQuoteText({ type: "invite_answer", content: "Encontro marcado" })).toBe("Encontro marcado");
   });
 
   it("applyInviteResponse troca o conteúdo pelo status e remove o card", () => {

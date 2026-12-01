@@ -1,18 +1,17 @@
-// "Desistir": encerra o vínculo inteiro (evento agendado + match) no banco.
+// "Desistir" (tela Encontros): desmarca SÓ o encontro do card — o match, a
+// conversa e as curtidas continuam (quem desfaz match é o `unmatch` abaixo,
+// pela conversa). Usa apenas DELETE /api/events/cancelar/:id.
 //
-// Dois bugs faziam o card voltar no refresh:
-//   1. mandava `rawId` (sem o prefixo), e a API só reconhecia 'sched-'/'match-'
-//      → caía fora dos dois `if`, respondia 200 e não apagava nada;
-//   2. cards "A combinar" nem chegavam a chamar a API (saíam só da tela).
-// Agora manda o id COMPLETO e sempre chama a API, nos dois tipos de card.
+// Manda o id COMPLETO do card ('sched-3', 'convite-8', 'comm-2'): o id cru
+// ('3') já fez a API responder 200 sem apagar nada. 404 = o encontro já não
+// existe (ex.: o outro lado desmarcou antes).
 export async function cancelEncontro(item) {
   const id = item?.id;
   if (!id) {
     throw new Error("Não foi possível identificar o encontro a ser removido.");
   }
   const { data } = await api.delete(`/api/events/cancelar/${encodeURIComponent(id)}`, {
-    // Rede de segurança: se o evento já tiver sumido, a API ainda resolve o
-    // vínculo pelo outro participante.
+    // Com quem é o encontro (a API só desmarca encontros dos quais você participa).
     data: { other_user_id: item?.otherUserId ?? null },
   });
   return data;

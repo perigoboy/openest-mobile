@@ -67,6 +67,11 @@ export function isImageContent(text = "") {
 export const INVITE_TAG = "[CONVITE_EVENTO]";
 export const INVITE_ACCEPTED_TEXT = "✅ Convite Aceite!";
 export const INVITE_REJECTED_TEXT = "❌ Convite Recusado";
+// Quem convidou cancelou o convite antes da resposta (tela Encontros).
+export const INVITE_CANCELED_TEXT = "❌ Convite Cancelado";
+// Encontro já marcado que um dos dois desmarcou (tela Encontros). Só o
+// encontro sai: o match e a conversa continuam.
+export const MEETING_CANCELED_TEXT = "❌ Encontro Cancelado";
 // Convite aceito: a API grava "[ENCONTRO_MARCADO]{titulo, scheduled_at,
 // local, nota}" e devolve `meeting` pronto. Aceites antigos (texto acima)
 // também viram o card, só que sem detalhes.
@@ -120,11 +125,21 @@ export function parseInviteMessage(text = "") {
 }
 
 // Status visível depois que o convite foi respondido.
+//   'accepted' | 'rejected' | 'canceled' (convite) | 'meeting_canceled' | null
 export function inviteStatusFromText(text = "") {
   if (text === INVITE_ACCEPTED_TEXT || String(text).startsWith(MEETING_TAG)) return "accepted";
   if (text === INVITE_REJECTED_TEXT) return "rejected";
+  if (text === INVITE_CANCELED_TEXT) return "canceled";
+  if (text === MEETING_CANCELED_TEXT) return "meeting_canceled";
   return null;
 }
+
+// Texto curto de cada status (aviso no chat e prévias).
+export const INVITE_STATUS_LABELS = {
+  rejected: "Convite recusado",
+  canceled: "Convite cancelado",
+  meeting_canceled: "Encontro cancelado",
+};
 
 // Detecta "📍 Localização partilhada" + link do Maps e extrai a URL/coords.
 export function parseLocationMessage(text = "") {
@@ -171,7 +186,7 @@ export function normalizeMessage(raw, currentUserId) {
     viewOnceOpened: isViewOnce && raw.is_opened === true,
     caption: !isViewOnce && typeof raw.caption === "string" && raw.caption ? raw.caption : null,
     invite, // dados do convite de encontro (pendente) ou null
-    inviteStatus: inviteStatusFromText(text), // 'accepted' | 'rejected' | null
+    inviteStatus: inviteStatusFromText(text), // 'accepted' | 'rejected' | 'canceled' | 'meeting_canceled' | null
     // Convite aceito: card "Encontro marcado" (data/local quando houver).
     meeting: isViewOnce ? null : parseMeeting(raw),
     location: isImage || invite || isViewOnce ? null : parseLocationMessage(text),
@@ -241,7 +256,11 @@ const REPLY_LABELS = {
 export function replyQuoteText(reply) {
   if (!reply) return "";
   if (reply.type === "invite_answer") {
-    return /recusad/i.test(reply.content || "") ? "Convite recusado" : "Encontro marcado";
+    const texto = reply.content || "";
+    if (/recusad/i.test(texto)) return "Convite recusado";
+    if (/encontro cancelad/i.test(texto)) return "Encontro cancelado";
+    if (/convite cancelad/i.test(texto)) return "Convite cancelado";
+    return "Encontro marcado";
   }
   if (reply.type === "image" && reply.content && !isImageContent(reply.content)) return reply.content;
   return REPLY_LABELS[reply.type] || String(reply.content || "");
@@ -278,10 +297,12 @@ export function createPendingMessage(tempId, text, { replyTo = null, now = new D
   };
 }
 
-// Convite respondido (aceite/recusado): troca o conteúdo pelo status e tira o
-// card. Usado ao tocar em Aceitar/Recusar e ao receber `invite_updated`.
+// Convite respondido (aceite/recusado/cancelado): troca o conteúdo pelo status
+// e tira o card. Usado ao tocar em Aceitar/Recusar e ao receber `invite_updated`.
 // Aceito vira o card "Encontro marcado" com os dados do convite (ou os que a
-// API mandou em `payload`); recusado vira o aviso.
+// API mandou em `payload`); recusado vira o aviso. "cancelado" vem da tela
+// Encontros: convite cancelado por quem convidou ou encontro marcado que foi
+// desmarcado — o texto definitivo vem da API.
 export function applyInviteResponse(list, messageId, responseStatus, payload = null) {
   const id = String(messageId);
   const accepted = responseStatus === "aceite" || responseStatus === "accepted";
@@ -295,7 +316,12 @@ export function applyInviteResponse(list, messageId, responseStatus, payload = n
       const text = typeof payload?.content === "string" && payload.content ? payload.content : local.text;
       return { ...m, text, invite: null, inviteStatus: "accepted", meeting, location: null };
     }
-    return { ...m, text: INVITE_REJECTED_TEXT, invite: null, inviteStatus: "rejected", meeting: null, location: null };
+    const canceled = responseStatus === "cancelado" || responseStatus === "canceled";
+    const apiText = typeof payload?.content === "string" ? payload.content : "";
+    const text = canceled
+      ? ([INVITE_CANCELED_TEXT, MEETING_CANCELED_TEXT].includes(apiText) ? apiText : INVITE_CANCELED_TEXT)
+      : INVITE_REJECTED_TEXT;
+    return { ...m, text, invite: null, inviteStatus: inviteStatusFromText(text), meeting: null, location: null };
   });
   return changed ? next : list;
 }
@@ -337,7 +363,7 @@ export function messagePreviewLabel(message) {
   if (message.isImage) return message.caption || "Foto";
   if (message.invite) return "Convite de encontro";
   if (message.meeting) return "Encontro marcado";
-  if (message.inviteStatus === "rejected") return "Convite recusado";
+  if (INVITE_STATUS_LABELS[message.inviteStatus]) return INVITE_STATUS_LABELS[message.inviteStatus];
   if (message.location) return "Localização";
   return message.text || "";
 }
