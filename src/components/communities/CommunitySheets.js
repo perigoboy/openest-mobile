@@ -1,5 +1,6 @@
 // Folhas e modais das Comunidades (mobile): lista de Matches com seleção,
-// "Adicionar Matches", novo grupo e participantes (com pedidos de entrada).
+// "Adicionar Matches", novo grupo, participantes (com pedidos de entrada) e
+// membros de um subgrupo (toque no nome do grupo, no chat).
 // Tocar num participante abre o perfil dele (Stories + Curtir / Dar Match).
 import React, { useEffect, useMemo, useState } from "react";
 import {
@@ -25,11 +26,12 @@ import {
   approveRequest,
   createGroup,
   fetchEligibleMatches,
+  fetchGroupMembers,
   fetchMembers,
   fetchRequests,
   rejectRequest,
 } from "../../services/communities";
-import { ProfileBadge, participantes } from "./CommunityBits";
+import { ProfileBadge, membros, participantes } from "./CommunityBits";
 import MemberProfileModal from "../MemberProfileModal";
 import { useAuth } from "../../contexts/AuthContext";
 
@@ -245,8 +247,9 @@ export function CreateGroupModal({ visible, ...props }) {
   return visible ? <CreateGroupContent {...props} /> : null;
 }
 
-// ── Participantes (+ pedidos de entrada para admins) ──────────────────────
-function MembersContent({ community, onClose, onChanged }) {
+// ── Participantes da comunidade (+ pedidos de entrada para admins) ou, com
+// `group`, os membros de um subgrupo (toque no nome do grupo, no chat) ─────
+function MembersContent({ community, group, onClose, onChanged }) {
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
   const [estado, setEstado] = useState({ loading: true, members: [], requests: [] });
@@ -254,16 +257,25 @@ function MembersContent({ community, onClose, onChanged }) {
   const [ocupado, setOcupado] = useState(null);
   const [erro, setErro] = useState("");
   const [perfil, setPerfil] = useState(null);
+  // O chat do grupo só conhece o id da comunidade: o nome vem com a lista.
+  const [nomeDaComunidade, setNomeDaComunidade] = useState(community.name || "");
   const { user } = useAuth();
   const meuId = user?.id != null ? String(user.id) : "";
+  const groupId = group?.id ?? null;
 
   useEffect(() => {
     let ativo = true;
-    Promise.all([fetchMembers(community.id), community.is_admin ? fetchRequests(community.id) : Promise.resolve([])])
+    const carregar = groupId != null
+      ? fetchGroupMembers(community.id, groupId).then((r) => {
+        if (ativo && r.community?.name) setNomeDaComunidade(r.community.name);
+        return [r.members, []];
+      })
+      : Promise.all([fetchMembers(community.id), community.is_admin ? fetchRequests(community.id) : Promise.resolve([])]);
+    carregar
       .then(([members, requests]) => { if (ativo) setEstado({ loading: false, members, requests }); })
       .catch((err) => { if (ativo) { setEstado((e) => ({ ...e, loading: false })); setErro(apiError(err)); } });
     return () => { ativo = false; };
-  }, [community.id, community.is_admin, versao]);
+  }, [community.id, community.is_admin, groupId, versao]);
 
   async function responder(userId, aprovar) {
     setOcupado(userId);
@@ -279,8 +291,16 @@ function MembersContent({ community, onClose, onChanged }) {
     }
   }
 
+  const doGrupo = groupId != null;
+  const subtitulo = doGrupo ? [group.name, nomeDaComunidade].filter(Boolean).join(" · ") : community.name;
   return (
-    <BottomSheet visible onClose={onClose} title="Participantes" subtitle={community.name} testID="members-sheet">
+    <BottomSheet
+      visible
+      onClose={onClose}
+      title={doGrupo ? "Membros do grupo" : "Participantes"}
+      subtitle={subtitulo}
+      testID={doGrupo ? "group-members-sheet" : "members-sheet"}
+    >
       <ScrollView style={styles.membersScroll}>
         {estado.requests.length ? (
           <>
@@ -315,7 +335,9 @@ function MembersContent({ community, onClose, onChanged }) {
             ))}
           </>
         ) : null}
-        <Text style={styles.sectionTitle}>{estado.loading ? "Carregando…" : participantes(estado.members.length)}</Text>
+        <Text style={styles.sectionTitle}>
+          {estado.loading ? "Carregando…" : doGrupo ? membros(estado.members.length) : participantes(estado.members.length)}
+        </Text>
         {estado.members.map((m) => {
           const souEu = String(m.id) === meuId;
           return (
@@ -346,7 +368,7 @@ function MembersContent({ community, onClose, onChanged }) {
         userId={perfil?.id}
         name={perfil?.name}
         avatar={perfil?.avatar}
-        community={{ id: community.id, name: community.name }}
+        community={{ id: community.id, name: community.name || nomeDaComunidade }}
         onClose={() => setPerfil(null)}
       />
     </BottomSheet>
@@ -354,6 +376,11 @@ function MembersContent({ community, onClose, onChanged }) {
 }
 export function MembersSheet({ visible, community, ...props }) {
   return visible && community ? <MembersContent community={community} {...props} /> : null;
+}
+// Membros de um subgrupo: a mesma lista (Admin, Individual/Casal) e o mesmo
+// toque → perfil com Stories e Curtir / Dar Match.
+export function GroupMembersSheet({ visible, community, group, ...props }) {
+  return visible && community && group ? <MembersContent community={community} group={group} {...props} /> : null;
 }
 
 const createStyles = (colors) =>

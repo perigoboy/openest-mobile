@@ -81,6 +81,20 @@ export const joinGroup = async (id, groupId) => (await api.post(`${base(id)}/gro
 export const leaveGroup = async (id, groupId) => (await api.post(`${base(id)}/groups/${groupId}/leave`)).data;
 export const markGroupRead = async (id, groupId) => (await api.post(`${base(id)}/groups/${groupId}/read`)).data;
 
+// Membros de um subgrupo (toque no nome do grupo, no chat): admins primeiro,
+// com o formato (Individual/Casal) e as fotos para os Stories.
+export async function fetchGroupMembers(id, groupId) {
+  const { data } = await api.get(`${base(id)}/groups/${groupId}/members`);
+  return {
+    community: data?.community || null,
+    group: data?.group || null,
+    members: (data?.members || []).map((m) => ({
+      ...comMidia(m),
+      photos: Array.isArray(m.photos) ? m.photos.map(midia).filter(Boolean) : [],
+    })),
+  };
+}
+
 export async function fetchGroupMessages(id, groupId, page = 1) {
   const { data } = await api.get(`${base(id)}/groups/${groupId}/messages`, { params: { page, limit: 30 } });
   return { ...data, messages: (data.messages || []).map(normalizeMessage) };
