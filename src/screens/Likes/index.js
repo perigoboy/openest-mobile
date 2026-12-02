@@ -19,7 +19,13 @@ import { radius, spacing, typography } from "../../styles/theme";
 function LikeCard({ like, ocupado, onVer, onPassar, onCurtir, styles, colors }) {
   const titulo = like.age != null ? `${like.name}, ${like.age}` : like.name;
   return (
-    <View style={styles.card} testID={`like-${like.id}`}>
+    <View style={[styles.card, like.is_super && styles.cardSuper]} testID={`like-${like.id}`}>
+      {like.is_super ? (
+        <View style={styles.superSelo} testID={`like-super-${like.id}`}>
+          <Ionicons name="star" size={11} color="#1F1300" />
+          <Text style={styles.superSeloTexto}>Super Match</Text>
+        </View>
+      ) : null}
       <Pressable
         onPress={() => onVer(like)}
         style={({ pressed }) => [styles.cardMain, pressed && styles.pressed]}
@@ -94,7 +100,8 @@ export default function Likes({ navigation, route }) {
     setEstado((e) => ({ ...e, refreshing, erro: null }));
     try {
       const { likes: lista } = await fetchReceivedLikes();
-      setLikes(lista);
+      // ★ Super Match fixo no topo (a API já ordena; aqui é a garantia).
+      setLikes([...lista.filter((l) => l.is_super), ...lista.filter((l) => !l.is_super)]);
       setEstado({ loading: false, refreshing: false, erro: null });
     } catch (err) {
       setEstado({ loading: false, refreshing: false, erro: apiErrorText(err, "Não foi possível carregar as curtidas.") });
@@ -132,8 +139,8 @@ export default function Likes({ navigation, route }) {
     }
   }
 
-  function avisarMatch(like, conversationId) {
-    setMatch({ like, conversationId });
+  function avisarMatch(like, conversationId, isSuperMatch = false) {
+    setMatch({ like, conversationId, isSuperMatch: isSuperMatch || Boolean(like?.is_super) });
   }
 
   function abrirChatDoMatch() {
@@ -152,7 +159,7 @@ export default function Likes({ navigation, route }) {
     try {
       const r = await likeUser(like.id, like.communityId ? { source: "community", communityId: like.communityId } : {});
       tirar(like.id);
-      if (r?.matched) avisarMatch(like, r.conversationId ?? r.match?.conversationId);
+      if (r?.matched) avisarMatch(like, r.conversationId ?? r.match?.conversationId, Boolean(r.isSuperMatch));
     } catch (err) {
       toast.show(apiErrorText(err), { type: "error" });
     } finally {
@@ -228,6 +235,7 @@ export default function Likes({ navigation, route }) {
       />
       <MatchCelebrationModal
         visible={!!match}
+        isSuperMatch={Boolean(match?.isSuperMatch)}
         other={{ name: match?.like?.name, avatar: match?.like?.avatar }}
         onOpenChat={match?.conversationId != null ? abrirChatDoMatch : undefined}
         onClose={() => setMatch(null)}
@@ -255,6 +263,27 @@ const createStyles = (colors) =>
     loading: { marginTop: spacing.xl },
     list: { padding: spacing.md, rowGap: spacing.sm },
     listEmpty: { flexGrow: 1, justifyContent: "center" },
+    // Super Match: borda âmbar, fundo levemente dourado e selo no topo.
+    cardSuper: {
+      borderColor: "#F59E0B",
+      borderWidth: 1.5,
+      backgroundColor: colors.scheme === "dark" ? "#2A2113" : "#FFF8E6",
+      paddingTop: spacing.md + 4,
+    },
+    superSelo: {
+      position: "absolute",
+      top: -9,
+      left: spacing.md,
+      flexDirection: "row",
+      alignItems: "center",
+      columnGap: 3,
+      paddingHorizontal: 8,
+      paddingVertical: 2,
+      borderRadius: 999,
+      backgroundColor: "#F59E0B",
+      zIndex: 1,
+    },
+    superSeloTexto: { fontSize: 11, fontWeight: "800", color: "#1F1300" },
     card: {
       flexDirection: "row",
       alignItems: "center",

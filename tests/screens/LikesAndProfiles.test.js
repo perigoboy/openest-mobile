@@ -332,3 +332,29 @@ describe("Quem curtiu você", () => {
     expect(abrirLista).toHaveBeenCalled();
   });
 });
+
+describe("Quem curtiu você — Super Match no topo", () => {
+  it("★ fica antes das curtidas comuns, com borda âmbar e selo; Match vira Super Match", async () => {
+    fetchReceivedLikes.mockResolvedValue({
+      count: 2,
+      likes: [
+        { id: "comum", name: "Comum", age: 30, avatar: null, photos: [], is_super: false },
+        { id: "estrela", name: "Estrela", age: 27, avatar: null, photos: [], is_super: true },
+      ],
+    });
+    const navigation = { navigate: jest.fn(), addListener: jest.fn(() => jest.fn()) };
+    comToast(<Likes navigation={navigation} route={{ params: { from: "Matches" } }} />);
+    await screen.findByText("Estrela, 27");
+
+    const cards = screen.getAllByTestId(/^like-(comum|estrela)$/).map((c) => c.props.testID);
+    expect(cards).toEqual(["like-estrela", "like-comum"]);
+    expect(screen.getByTestId("like-super-estrela")).toHaveTextContent(/Super Match/);
+    expect(screen.queryByTestId("like-super-comum")).toBeNull();
+    const estilo = require("react-native").StyleSheet.flatten(screen.getByTestId("like-estrela").props.style);
+    expect(estilo.borderColor).toBe("#F59E0B");
+
+    likeUser.mockResolvedValue({ matched: true, conversationId: 50, isSuperMatch: true });
+    await act(async () => { fireEvent.press(screen.getByTestId("like-match-estrela")); });
+    expect(screen.getByTestId("match-celebration-super")).toBeTruthy();
+  });
+});

@@ -16,6 +16,37 @@ export async function likeUser(targetUserId, { source = "discovery", communityId
   return data; // { matched, status, conversationId? }
 }
 
+// ── Super Match (★): 2 a cada 24h ───────────────────────────────────────
+export const SUPER_LIMIT = 2;
+export const SUPER_COLOR = "#F59E0B";
+export const SUPER_QUOTA_PADRAO = { limit: SUPER_LIMIT, used: 0, remaining: SUPER_LIMIT, nextResetAt: null };
+
+export async function fetchSuperQuota() {
+  const { data } = await api.get("/api/interactions/super-like-quota");
+  return { ...SUPER_QUOTA_PADRAO, ...(data || {}) };
+}
+
+// Envia o ★. Resposta: { matched, conversationId, isSuperMatch, superQuota }.
+// 429 (cota acabou) chega como erro com response.data.nextResetAt.
+export async function superLikeUser(targetUserId, { source = "discovery", communityId = null } = {}) {
+  const { data } = await api.post("/api/interactions", { targetUserId, type: "like", isSuper: true, source, communityId });
+  return data;
+}
+
+// "3h 20min" / "45min" até a próxima recarga (nextResetAt em ISO).
+export function formatarRecarga(nextResetAt, agora = new Date()) {
+  const alvo = nextResetAt ? new Date(nextResetAt).getTime() : NaN;
+  if (!Number.isFinite(alvo)) return "algumas horas";
+  const minutos = Math.max(1, Math.ceil((alvo - agora.getTime()) / 60000));
+  const h = Math.floor(minutos / 60);
+  const m = minutos % 60;
+  return h ? `${h}h ${m}min` : `${m}min`;
+}
+
+export function avisoLimiteSuper(nextResetAt, agora = new Date()) {
+  return `Você já usou seus 2 Super Matches de hoje. Próximo disponível em ${formatarRecarga(nextResetAt, agora)}.`;
+}
+
 export async function passUser(targetUserId, { source = "discovery", communityId = null } = {}) {
   const { data } = await api.post("/api/interactions", { targetUserId, type: "pass", source, communityId });
   return data;

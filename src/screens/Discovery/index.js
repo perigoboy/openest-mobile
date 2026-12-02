@@ -24,6 +24,7 @@ import { DEFAULT_PREFERENCES, loadPreferences } from "../../services/searchPrefe
 import { fetchCompatibleProfiles } from "../../services/discovery";
 import { isAlreadyProcessedError, likeProfileWithMatch, passProfile } from "../../services/interactions";
 import MatchCelebrationModal from "../../components/MatchCelebrationModal";
+import { SUPER_COLOR, SUPER_QUOTA_PADRAO, avisoLimiteSuper, fetchSuperQuota, superLikeUser } from "../../services/likes";
 import { CARD_SCREEN_RATIO } from "../../components/DiscoveryCard";
 import { distanceKm } from "../../services/userLocation";
 import { fetchMyProfile } from "../../services/profile";
@@ -85,6 +86,12 @@ export default function Discovery({ navigation }) {
   const [deck, setDeck] = useState([]);
   const [loading, setLoading] = useState(true);
   const [matchProfile, setMatchProfile] = useState(null);
+  // Super Match (★): cota de 2 a cada 24h, perfis marcados como ★ antes da
+  // saída do cartão e o aviso no tema ("Super Match enviado!" / limite).
+  const [superQuota, setSuperQuota] = useState(SUPER_QUOTA_PADRAO);
+  const [aviso, setAviso] = useState(null); // { texto, tipo: "super" | "limite" }
+  const avisoTimer = useRef(null);
+  const superIds = useRef(new Set());
   // Trava contra duplo disparo: true do toque em ♥/X até o cartão sair e o
   // baralho avançar (o gesto tem a própria trava no cartão).
   const isSwipingRef = useRef(false);
@@ -221,10 +228,28 @@ export default function Discovery({ navigation }) {
   async function registerLike(target) {
     if (pendingIds.current.has(target.id)) return;
     pendingIds.current.add(target.id);
+    const ehSuper = superIds.current.has(target.id);
+    superIds.current.delete(target.id);
     try {
+      if (ehSuper) {
+        const r = await superLikeUser(target.id);
+        if (r?.superQuota) setSuperQuota((q) => ({ ...q, ...r.superQuota }));
+        if (r?.matched) {
+          setMatchProfile({ ...target, conversationId: r.conversationId ?? r.match?.conversationId ?? null, isSuperMatch: true });
+        }
+        return;
+      }
       const { match, conversationId } = await likeProfileWithMatch(target.id);
       if (match) setMatchProfile({ ...target, conversationId });
     } catch (error) {
+      // ★ recusado pelo servidor (cota acabou em outro aparelho): atualiza o
+      // contador e avisa no tema do app.
+      if (ehSuper && error?.response?.status === 429) {
+        const dados = error.response.data || {};
+        setSuperQuota((q) => ({ ...q, ...(dados.superQuota || {}), remaining: 0, nextResetAt: dados.nextResetAt ?? q.nextResetAt }));
+        mostrarAviso(avisoLimiteSuper(dados.nextResetAt), "limite");
+        return;
+      }
       // "Você já curtiu este perfil." → já processado; 404 → o perfil foi
       // excluído. Nos dois casos só segue (console.error abriria a tela
       // vermelha do LogBox no Expo).
@@ -234,6 +259,45 @@ export default function Discovery({ navigation }) {
     } finally {
       pendingIds.current.delete(target.id);
     }
+  }
+
+  const carregarCotaSuper = useCallback(() => {
+    fetchSuperQuota()
+      .then((cota) => setSuperQuota(cota))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    carregarCotaSuper();
+    const off = navigation?.addListener?.("focus", carregarCotaSuper);
+    return () => {
+      if (typeof off === "function") off();
+      clearTimeout(avisoTimer.current);
+    };
+  }, [carregarCotaSuper, navigation]);
+
+  function mostrarAviso(texto, tipo) {
+    clearTimeout(avisoTimer.current);
+    setAviso({ texto, tipo });
+    avisoTimer.current = setTimeout(() => setAviso(null), tipo === "limite" ? 4500 : 2200);
+  }
+
+  // ★: com cota, marca o perfil como Super Match e faz a mesma saída do ♥;
+  // sem cota, avisa quanto falta para recarregar (sem Alert nativo).
+  function enviarSuperMatch() {
+    // Durante a saída de um cartão (♥/✕ ou arraste), trocar de perfil
+    // desmontaria o cartão e perderia a curtida/o passe.
+    if (isSwipingRef.current || !profile) return;
+    if (superQuota.remaining <= 0) {
+      tapLight();
+      mostrarAviso(avisoLimiteSuper(superQuota.nextResetAt), "limite");
+      return;
+    }
+    tapMedium();
+    superIds.current.add(profile.id);
+    setSuperQuota((q) => ({ ...q, used: q.used + 1, remaining: Math.max(0, q.remaining - 1) }));
+    mostrarAviso("Super Match enviado! ★", "super");
+    swipeWithButton("like");
   }
 
   // Passar fica registrado na API (como no web) e o perfil não volta.
@@ -463,10 +527,23 @@ export default function Discovery({ navigation }) {
               )}
             </View>
           )}
+          {aviso ? (
+            <View
+              style={[styles.aviso, aviso.tipo === "super" ? styles.avisoSuper : styles.avisoLimite]}
+              pointerEvents="none"
+              testID={aviso.tipo === "super" ? "super-feedback" : "super-limit-notice"}
+              accessibilityLiveRegion="polite"
+            >
+              <Ionicons name={aviso.tipo === "super" ? "star" : "time-outline"} size={16} color={aviso.tipo === "super" ? "#FFFFFF" : SUPER_COLOR} />
+              <Text style={[styles.avisoTexto, aviso.tipo === "super" && styles.avisoTextoSuper]}>{aviso.texto}</Text>
+            </View>
+          ) : null}
         </View>
 
-        {/* Ações: passar / super like / curtir (com feedback tátil) */}
-        <View style={styles.actions}>
+        {/* Ações: passar / Super Match / curtir (com feedback tátil). Some com
+            a pilha vazia ("Nenhum perfil nos filtros atuais"). */}
+        {profile ? (
+        <View style={styles.actions} testID="discovery-actions">
           <TouchableOpacity
             testID="btn-pass"
             style={[styles.actionButton, styles.actionSecondary]}
@@ -482,19 +559,16 @@ export default function Discovery({ navigation }) {
           </TouchableOpacity>
           <TouchableOpacity
             testID="btn-superlike"
-            style={[styles.actionButton, styles.actionSmall]}
-            onPress={() => {
-              // Durante a saída de um cartão (♥/✕ ou arraste), trocar de
-              // perfil desmontaria o cartão e perderia a curtida/o passe.
-              if (isSwipingRef.current || !profile) return;
-              tapLight();
-              next();
-            }}
+            style={[styles.actionButton, styles.actionSmall, superQuota.remaining > 0 ? styles.superAtivo : styles.superEsgotado]}
+            onPress={enviarSuperMatch}
             activeOpacity={0.8}
             accessibilityRole="button"
-            accessibilityLabel="Super like"
+            accessibilityLabel={`Super Match. ${superQuota.remaining} de ${superQuota.limit} disponíveis`}
           >
-            <Ionicons name="star" size={20} color={colors.accent} />
+            <Ionicons name="star" size={22} color={superQuota.remaining > 0 ? SUPER_COLOR : colors.textTertiary} />
+            <View style={[styles.superBadge, superQuota.remaining <= 0 && styles.superBadgeVazio]} testID="super-quota-badge">
+              <Text style={styles.superBadgeTexto}>{`${superQuota.remaining}/${superQuota.limit}`}</Text>
+            </View>
           </TouchableOpacity>
           <TouchableOpacity
             testID="btn-like"
@@ -510,6 +584,7 @@ export default function Discovery({ navigation }) {
             <Ionicons name="heart" size={30} color={colors.onPrimary} />
           </TouchableOpacity>
         </View>
+        ) : null}
         <Modal
           visible={Boolean(reportTarget)}
           transparent
@@ -617,6 +692,7 @@ export default function Discovery({ navigation }) {
       {/* "É um Match!" no tema do app (mesmo modal de Quem curtiu você e Comunidades). */}
       <MatchCelebrationModal
         visible={Boolean(matchProfile)}
+        isSuperMatch={Boolean(matchProfile?.isSuperMatch)}
         other={{ name: matchProfile?.name, avatar: matchProfile?.photo }}
         onOpenChat={openMatchChat}
         onClose={dismissMatch}
@@ -722,6 +798,42 @@ const createStyles = (colors) =>
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: colors.border,
     },
+    // ★ Super Match: âmbar enquanto houver cota; o badge mostra "1/2".
+    superAtivo: { borderColor: SUPER_COLOR, borderWidth: 1.5 },
+    superEsgotado: { opacity: 0.75 },
+    superBadge: {
+      position: "absolute",
+      top: -8,
+      right: -12,
+      minWidth: 30,
+      height: 20,
+      paddingHorizontal: 5,
+      borderRadius: 10,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: SUPER_COLOR,
+      borderWidth: 2,
+      borderColor: colors.background,
+    },
+    superBadgeVazio: { backgroundColor: colors.textTertiary },
+    superBadgeTexto: { fontSize: 11, fontWeight: "800", color: "#1F1300" },
+    aviso: {
+      position: "absolute",
+      top: 14,
+      alignSelf: "center",
+      maxWidth: "92%",
+      flexDirection: "row",
+      alignItems: "center",
+      columnGap: 8,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      borderRadius: radius.pill,
+      borderWidth: 1,
+    },
+    avisoSuper: { backgroundColor: "#B45309", borderColor: SUPER_COLOR },
+    avisoLimite: { backgroundColor: colors.surfaceElevated, borderColor: SUPER_COLOR },
+    avisoTexto: { ...typography.label, color: colors.textPrimary, flexShrink: 1 },
+    avisoTextoSuper: { color: "#FFFFFF" },
     actionPrimary: {
       width: 68,
       height: 68,

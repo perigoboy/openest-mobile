@@ -19,12 +19,12 @@ const FOTO = 96;
 // Foto do usuário logado (mantido por compatibilidade): ver utils/avatar.
 export const minhaFoto = (user) => getUserAvatar(user);
 
-export default function MatchCelebrationModal({ visible, other, onOpenChat, onClose, testID = "match-celebration" }) {
+export default function MatchCelebrationModal({ visible, other, onOpenChat, onClose, isSuperMatch = false, testID = "match-celebration" }) {
   if (!visible) return null;
-  return <Celebracao other={other || {}} onOpenChat={onOpenChat} onClose={onClose} testID={testID} />;
+  return <Celebracao other={other || {}} onOpenChat={onOpenChat} onClose={onClose} isSuperMatch={isSuperMatch} testID={testID} />;
 }
 
-function Celebracao({ other, onOpenChat, onClose, testID }) {
+function Celebracao({ other, onOpenChat, onClose, isSuperMatch, testID }) {
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
   const { user } = useAuth();
@@ -60,6 +60,12 @@ function Celebracao({ other, onOpenChat, onClose, testID }) {
             </View>
           </View>
 
+          {isSuperMatch ? (
+            <View style={styles.superTag} testID="match-celebration-super">
+              <Ionicons name="star" size={13} color="#1F1300" />
+              <Text style={styles.superTagTexto}>Super Match</Text>
+            </View>
+          ) : null}
           <Text style={styles.titulo} accessibilityRole="header">É um Match!</Text>
           <Text style={styles.subtitulo}>
             Você e <Text style={styles.nome}>{nome}</Text> curtiram um ao outro. Agora vocês já podem conversar no privado.
@@ -125,6 +131,18 @@ const createStyles = (colors) =>
       borderColor: colors.surfaceElevated,
     },
     titulo: { ...typography.h1, fontSize: 28, color: colors.textPrimary, marginTop: spacing.sm, textAlign: "center" },
+    // Tag âmbar do Super Match (★), acima do título.
+    superTag: {
+      flexDirection: "row",
+      alignItems: "center",
+      columnGap: 4,
+      marginTop: spacing.sm,
+      paddingHorizontal: 12,
+      paddingVertical: 4,
+      borderRadius: 999,
+      backgroundColor: "#F59E0B",
+    },
+    superTagTexto: { fontSize: 12, fontWeight: "800", color: "#1F1300", letterSpacing: 0.3 },
     subtitulo: { ...typography.body, color: colors.textSecondary, textAlign: "center", lineHeight: 21, marginTop: spacing.xs, marginBottom: spacing.lg },
     nome: { fontWeight: "700", color: colors.textPrimary },
     primario: {
