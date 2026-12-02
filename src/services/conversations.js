@@ -33,6 +33,27 @@ export async function findConversationWithUser(userId) {
   return { conversationId: conversation.id, contact: toContact(conversation) };
 }
 
+// Perfil público de quem está do outro lado (fotos, bio, idade, formato de
+// relacionamento...), no formato da API. Fotos acessíveis pelo celular e sem
+// repetição (localhost → IP da API pode igualar duas URLs).
+export function normalizeProfile(profile) {
+  if (!profile) return null;
+  const photos = Array.isArray(profile.photos)
+    ? [...new Set(profile.photos.map((url) => resolveMediaUrl(url) || url).filter(Boolean))]
+    : [];
+  return { ...profile, photos, foto_url: photos[0] || null };
+}
+
+// "Ver foto de perfil" no Chat: GET /api/conversas/:id/perfil (só para quem
+// participa da conversa). Sempre busca na hora: as fotos podem ter mudado.
+export async function fetchConversationProfile(conversationId) {
+  if (conversationId == null || conversationId === "") {
+    throw new Error("Não foi possível identificar a conversa.");
+  }
+  const { data } = await api.get(`/api/conversas/${encodeURIComponent(conversationId)}/perfil`);
+  return normalizeProfile(data?.other_user);
+}
+
 // T049 — Ao abrir o Chat por uma notificação, só temos o id da conversa.
 // Busca na lista de conversas o contato (outro usuário) para o cabeçalho.
 // Devolve null se a conversa não existir mais (ex.: match desfeito).
