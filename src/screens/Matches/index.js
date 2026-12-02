@@ -287,8 +287,19 @@ export default function Matches({ navigation }) {
 
   return (
     <SafeAreaView style={styles.container} edges={["top", "left", "right"]}>
-      <View style={styles.header}>
+      <View style={[styles.header, styles.headerRow]}>
         <Text style={styles.title} accessibilityRole="header">Conversas</Text>
+        {/* Acesso às Comunidades em destaque, sem mexer no resto da tela. */}
+        <Pressable
+          testID="open-communities"
+          onPress={() => navigation?.navigate?.("Communities", { from: "Matches" })}
+          style={({ pressed }) => [styles.communitiesButton, pressed && styles.communitiesButtonPressed]}
+          accessibilityRole="button"
+          accessibilityLabel="Abrir Comunidades"
+        >
+          <Ionicons name="people" size={17} color={colors.accent} />
+          <Text style={styles.communitiesButtonText}>Comunidades</Text>
+        </Pressable>
       </View>
 
       <View style={styles.searchWrap}>
@@ -406,6 +417,28 @@ const createStyles = (colors) =>
     title: {
       ...typography.h1,
       color: colors.textPrimary,
+    },
+    headerRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      columnGap: spacing.sm,
+    },
+    communitiesButton: {
+      flexDirection: "row",
+      alignItems: "center",
+      columnGap: 6,
+      height: 36,
+      paddingHorizontal: 14,
+      borderRadius: 18,
+      backgroundColor: colors.primarySoft,
+    },
+    communitiesButtonPressed: {
+      opacity: 0.75,
+    },
+    communitiesButtonText: {
+      ...typography.label,
+      color: colors.accent,
     },
     searchWrap: {
       paddingHorizontal: spacing.md,

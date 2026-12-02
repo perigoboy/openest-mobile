@@ -477,3 +477,56 @@ describe("Discovery — atalho de Encontros", () => {
     expect(navigation.navigate).toHaveBeenCalledWith("Encontros");
   });
 });
+
+describe("Discovery — atalho de Comunidades", () => {
+  const { Dimensions } = require("react-native");
+  const { loadPreferences, DEFAULT_PREFERENCES } = require("../../src/services/searchPreferences");
+
+  // Simula a largura de um celular (o Jest usa 750 por padrão).
+  function comLargura(largura) {
+    const janela = Dimensions.get("window");
+    const tela = Dimensions.get("screen");
+    Dimensions.set({ window: { ...janela, width: largura }, screen: { ...tela, width: largura } });
+    return () => Dimensions.set({ window: janela, screen: tela });
+  }
+
+  it("botão circular de grupo, ao lado do calendário, abre as Comunidades", async () => {
+    const { navigation } = await renderDiscovery();
+    // Mesmo grupo do canto superior direito, logo depois do calendário.
+    const acoes = within(screen.getByTestId("discovery-top-actions"));
+    const ordem = acoes.getAllByRole("button").map((botao) => botao.props.testID);
+    expect(ordem).toEqual(["btn-encontros", "btn-communities", "btn-filters"]);
+    expect(screen.getByLabelText("Abrir comunidades")).toBeTruthy();
+    fireEvent.press(screen.getByTestId("btn-communities"));
+    expect(navigation.navigate).toHaveBeenCalledWith("Communities", { from: "Discovery" });
+  });
+
+  it("no celular a pílula de filtros vira só o ícone (não cobre o logo)", async () => {
+    const restaurar = comLargura(390);
+    try {
+      await renderDiscovery();
+      expect(within(screen.getByTestId("btn-filters")).queryByText("25 km")).toBeNull();
+      expect(screen.queryByTestId("filters-active-dot")).toBeNull(); // sem filtro ativo
+      expect(screen.getByTestId("btn-communities")).toBeTruthy();
+      expect(screen.getByTestId("discovery-brand")).toBeTruthy();
+    } finally {
+      restaurar();
+    }
+  });
+
+  it("com filtro ativo, o botão compacto mostra um ponto", async () => {
+    loadPreferences.mockResolvedValueOnce({ ...DEFAULT_PREFERENCES, gender: "women" });
+    const restaurar = comLargura(390);
+    try {
+      await renderDiscovery();
+      expect(await screen.findByTestId("filters-active-dot")).toBeTruthy();
+    } finally {
+      restaurar();
+    }
+  });
+
+  it("em tela larga (tablet) a pílula continua com o texto", async () => {
+    await renderDiscovery();
+    expect(within(screen.getByTestId("btn-filters")).getByText("25 km")).toBeTruthy();
+  });
+});

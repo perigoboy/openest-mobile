@@ -18,6 +18,11 @@ import Encontros from "../screens/Encontros";
 import Profile from "../screens/Profile";
 import Settings from "../screens/Settings"; // T025: tela real da configuração
 import PhotoVerification from "../screens/PhotoVerification"; // T023: fluxo de selfie
+// Comunidades: abertas pelo botão no topo de Conversas (sem aba própria).
+import Communities from "../screens/Communities";
+import CommunityHub from "../screens/Communities/CommunityHub";
+import CommunityChat from "../screens/Communities/CommunityChat";
+import CommunityEvents from "../screens/Communities/CommunityEvents";
 
 const Tab = createBottomTabNavigator();
 
@@ -47,7 +52,11 @@ const SHORT_LABELS = { ...TAB_LABELS, Settings: "Ajustes" };
 // Só estas aparecem na barra — Chat, SearchPreferences e PhotoVerification
 // continuam registrados (deep-link/navegação interna), mas sem botão.
 const VISIBLE_TABS = ["Discovery", "Matches", "Encontros", "Profile", "Settings"];
-const FULLSCREEN_ROUTES = ["Chat", "SearchPreferences", "PhotoVerification"];
+const FULLSCREEN_ROUTES = [
+  "Chat", "SearchPreferences", "PhotoVerification",
+  "Communities", "Community", "CommunityChat", "CommunityEvents",
+];
+const HIDDEN_TAB = { tabBarButton: () => null, tabBarStyle: { display: "none" } };
 
 export function GlassTabBar({ state, navigation }) {
   const { colors } = useTheme();
@@ -133,6 +142,11 @@ export default function AppRoutes() {
         component={PhotoVerification}
         options={{ tabBarButton: () => null, tabBarStyle: { display: "none" } }}
       />
+      {/* Comunidades: lista → hub → chat do grupo / eventos (tela cheia). */}
+      <Tab.Screen name="Communities" component={Communities} options={{ ...HIDDEN_TAB, title: "Comunidades" }} />
+      <Tab.Screen name="Community" component={CommunityHub} options={{ ...HIDDEN_TAB, title: "Comunidade" }} />
+      <Tab.Screen name="CommunityChat" component={CommunityChat} options={{ ...HIDDEN_TAB, title: "Grupo" }} />
+      <Tab.Screen name="CommunityEvents" component={CommunityEvents} options={{ ...HIDDEN_TAB, title: "Eventos" }} />
     </Tab.Navigator>
   );
 }

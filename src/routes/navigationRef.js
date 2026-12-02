@@ -11,3 +11,10 @@ export function navigateToChat(conversationId, contact) {
   navigationRef.navigate("Chat", { conversationId, contact });
   return true;
 }
+
+// Abre o hub de uma comunidade (ex.: toque no aviso "você foi adicionado").
+export function navigateToCommunity(communityId) {
+  if (!navigationRef.isReady() || communityId == null || communityId === "") return false;
+  navigationRef.navigate("Community", { communityId });
+  return true;
+}

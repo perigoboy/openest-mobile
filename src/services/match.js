@@ -58,7 +58,9 @@ export function googleCalendarUrl({ titulo, scheduledAt, local, nota }) {
 export function normalizeEncontro(ev = {}) {
   const foto = Array.isArray(ev.fotos) ? ev.fotos.find(Boolean) : null;
   const tipo = ev.tipo || "match";
-  const agendado = tipo === "agendado";
+  // Evento de comunidade com presença confirmada: tem data, como um agendado.
+  const comunidade = tipo === "comunidade";
+  const agendado = tipo === "agendado" || comunidade;
   const dateTime = agendado ? formatEncontroDate(ev.data_encontro) : null;
   return {
     id: ev.id, // 'match-<uuid>' | 'sched-<n>'
@@ -69,7 +71,8 @@ export function normalizeEncontro(ev = {}) {
     photo: resolveMediaUrl(foto) || null, // Cloudinary; Avatar faz fallback de iniciais
     local: ev.local || (agendado ? null : "A combinar via chat"),
     dateTime,
-    status: agendado ? "Agendado" : "A combinar",
+    status: comunidade ? "Comunidade" : agendado ? "Agendado" : "A combinar",
+    communityId: comunidade && ev.communityId != null ? ev.communityId : null,
     subtitle: ev.local || (agendado ? dateTime || "Encontro agendado" : "A combinar via chat"),
     conversationId: ev.matchId ?? null,
     otherUserId: ev.otherUserId != null ? String(ev.otherUserId) : null,

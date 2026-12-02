@@ -67,6 +67,12 @@ describe("Matches", () => {
     expect(screen.getByText("Ontem")).toBeTruthy();
   });
 
+  it("atalho 'Comunidades' no topo abre a lista (e o voltar retorna para Conversas)", async () => {
+    const { navigation } = await renderMatches();
+    fireEvent.press(screen.getByTestId("open-communities"));
+    expect(navigation.navigate).toHaveBeenCalledWith("Communities", { from: "Matches" });
+  });
+
   it("opens the selected conversation with its ID and contact details", async () => {
     const { navigation } = await renderMatches();
 

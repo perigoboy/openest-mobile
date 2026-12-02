@@ -21,14 +21,24 @@ import { onSocketEvent } from "../../services/socket";
 import { useTheme, useThemedStyles } from "../../contexts/ThemeContext";
 import { radius, spacing, typography } from "../../styles/theme";
 
+// Selo de cada tipo de card: o encontro 1:1 é verde (coração), o evento de
+// comunidade é roxo (grupo) e o match ainda sem data fica neutro.
+const SELOS = {
+  Agendado: { label: "Encontro 1:1", icon: "heart", tom: "um" },
+  Comunidade: { label: "Comunidade", icon: "people", tom: "grupo" },
+  "A combinar": { label: "A combinar", icon: "person-outline", tom: "neutro" },
+};
+
 function StatusBadge({ status }) {
+  const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
-  const agendado = status === "Agendado";
+  const selo = SELOS[status] || { label: status, icon: "calendar-outline", tom: "neutro" };
+  const cor = { um: colors.successText, grupo: colors.accent, neutro: colors.textSecondary }[selo.tom];
+  const fundo = { um: styles.badgeOneOnOne, grupo: styles.badgeCommunity, neutro: styles.badgeNeutral }[selo.tom];
   return (
-    <View style={[styles.badge, agendado ? styles.badgeConfirmed : styles.badgePending]}>
-      <Text style={[styles.badgeText, agendado ? styles.badgeTextConfirmed : styles.badgeTextPending]}>
-        {status}
-      </Text>
+    <View style={[styles.badge, fundo]} testID="encontro-selo">
+      <Ionicons name={selo.icon} size={12} color={cor} />
+      <Text style={[styles.badgeText, { color: cor }]} numberOfLines={1}>{selo.label}</Text>
     </View>
   );
 }
@@ -48,8 +58,11 @@ function Detail({ icon, text }) {
 function EventCard({ item, onOpenChat, onGoogle, onDesistir }) {
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
+  // Evento de comunidade: card com acento roxo, o botão leva ao grupo e
+  // "Desistir" só cancela a presença (o evento continua para os outros).
+  const comunidade = item.tipo === "comunidade";
   return (
-    <View style={styles.card} testID={`match-${item.id}`}>
+    <View style={[styles.card, comunidade && styles.cardCommunity]} testID={`match-${item.id}`}>
       <View style={styles.cardTop}>
         <Avatar uri={item.photo || undefined} name={item.name} size={48} />
         <View style={styles.cardHeading}>
@@ -72,10 +85,10 @@ function EventCard({ item, onOpenChat, onGoogle, onDesistir }) {
           style={({ pressed }) => [styles.actionBtn, styles.chatBtn, pressed && { backgroundColor: colors.primaryPressed }]}
           onPress={() => onOpenChat(item)}
           accessibilityRole="button"
-          accessibilityLabel={`Abrir conversa com ${item.name}`}
+          accessibilityLabel={comunidade ? `Abrir o grupo ${item.name}` : `Abrir conversa com ${item.name}`}
         >
-          <Ionicons name="chatbubble-ellipses-outline" size={16} color={colors.onPrimary} />
-          <Text style={styles.chatBtnText}>Abrir chat</Text>
+          <Ionicons name={comunidade ? "people-outline" : "chatbubble-ellipses-outline"} size={16} color={colors.onPrimary} />
+          <Text style={styles.chatBtnText} numberOfLines={1}>{comunidade ? "Abrir grupo" : "Abrir chat"}</Text>
         </Pressable>
 
         {item.googleUrl ? (
@@ -87,7 +100,7 @@ function EventCard({ item, onOpenChat, onGoogle, onDesistir }) {
             accessibilityLabel="Salvar no Google Agenda"
           >
             <Ionicons name="calendar-outline" size={16} color={colors.accent} />
-            <Text style={styles.outlineBtnText}>Agenda</Text>
+            <Text style={styles.outlineBtnText} numberOfLines={1}>Agenda</Text>
           </Pressable>
         ) : null}
 
@@ -96,9 +109,9 @@ function EventCard({ item, onOpenChat, onGoogle, onDesistir }) {
           style={({ pressed }) => [styles.actionBtn, styles.ghostBtn, pressed && styles.pressedSoft]}
           onPress={() => onDesistir(item)}
           accessibilityRole="button"
-          accessibilityLabel={`Desistir do encontro com ${item.name}`}
+          accessibilityLabel={comunidade ? `Desistir do evento ${item.titulo || item.name}` : `Desistir do encontro com ${item.name}`}
         >
-          <Text style={styles.desistirText}>Desistir</Text>
+          <Text style={styles.desistirText} numberOfLines={1}>Desistir</Text>
         </Pressable>
       </View>
     </View>
@@ -142,6 +155,10 @@ export default function Encontros({ navigation }) {
 
   const openChat = useCallback(
     (item) => {
+      if (item?.tipo === "comunidade" && item.communityId != null) {
+        navigation?.navigate?.("Community", { communityId: item.communityId });
+        return;
+      }
       if (item?.conversationId != null) {
         navigation?.navigate?.("Chat", {
           conversationId: item.conversationId,
@@ -159,9 +176,12 @@ export default function Encontros({ navigation }) {
   }, []);
 
   const handleDesistir = useCallback((item) => {
+    const comunidade = item?.tipo === "comunidade";
     Alert.alert(
-      "Desistir do encontro",
-      `Remover o encontro com ${item.name} da sua lista?`,
+      comunidade ? "Desistir do evento" : "Desistir do encontro",
+      comunidade
+        ? `Sua presença em “${item.titulo || item.name}” será cancelada. O evento continua para os outros participantes.`
+        : `Remover o encontro com ${item.name} da sua lista?`,
       [
         { text: "Cancelar", style: "cancel" },
         {
@@ -267,21 +287,39 @@ const createStyles = (colors) =>
     name: { ...typography.bodyStrong, fontSize: 16, color: colors.textPrimary },
     titulo: { ...typography.caption, fontSize: 13, color: colors.textSecondary, marginTop: 2 },
 
-    badge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill },
-    badgeConfirmed: { backgroundColor: colors.successSoft },
-    badgePending: { backgroundColor: colors.primarySoft },
+    // Evento de comunidade: acento roxo sutil (borda + faixa à esquerda).
+    cardCommunity: {
+      borderWidth: 1,
+      borderColor: colors.primary,
+      borderLeftWidth: 4,
+    },
+
+    badge: {
+      flexDirection: "row",
+      alignItems: "center",
+      columnGap: 4,
+      flexShrink: 0,
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      borderRadius: radius.pill,
+    },
+    badgeOneOnOne: { backgroundColor: colors.successSoft },
+    badgeCommunity: { backgroundColor: colors.primarySoft },
+    badgeNeutral: { backgroundColor: colors.surfaceMuted },
     badgeText: { fontSize: 12, fontWeight: "600" },
-    badgeTextConfirmed: { color: colors.successText },
-    badgeTextPending: { color: colors.accent },
 
     details: { marginTop: 12, rowGap: 6 },
     detail: { flexDirection: "row", alignItems: "center", columnGap: 8 },
     detailText: { ...typography.body, fontSize: 14, color: colors.textPrimary, flexShrink: 1 },
 
+    // Botões nunca encolhem nem quebram o texto ("Abr / ir"): se não couberem
+    // lado a lado (tela estreita), descem para a linha de baixo.
     actions: {
       flexDirection: "row",
+      flexWrap: "wrap",
       alignItems: "center",
       columnGap: spacing.sm,
+      rowGap: spacing.sm,
       marginTop: 14,
       paddingTop: 12,
       borderTopWidth: StyleSheet.hairlineWidth,
@@ -295,8 +333,10 @@ const createStyles = (colors) =>
       height: 38,
       paddingHorizontal: 14,
       borderRadius: radius.pill,
+      flexShrink: 0,
     },
-    chatBtn: { flex: 1, backgroundColor: colors.primary },
+    // Cresce para ocupar o espaço livre, mas nunca fica menor que o texto.
+    chatBtn: { flexGrow: 1, flexShrink: 0, backgroundColor: colors.primary },
     chatBtnText: { ...typography.label, color: colors.onPrimary },
     outlineBtn: { borderWidth: 1, borderColor: colors.border },
     outlineBtnText: { ...typography.label, color: colors.accent },

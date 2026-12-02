@@ -1,6 +1,6 @@
 import React from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
-import { Linking } from "react-native";
+import { Alert, Linking, StyleSheet } from "react-native";
 import Encontros from "../../src/screens/Encontros";
 import { fetchMatches, cancelEncontro } from "../../src/services/match";
 
@@ -27,6 +27,11 @@ const MATCH = {
   id: "match-abc", rawId: "abc", tipo: "match", name: "Ana", titulo: null, photo: null,
   local: "A combinar via chat", dateTime: null, status: "A combinar", conversationId: 5, googleUrl: null,
 };
+const COMUNIDADE = {
+  id: "comm-12", rawId: "comm-12", tipo: "comunidade", name: "Casais Liberais do Recife", titulo: "Happy hour dos casais",
+  photo: null, local: "Recife Antigo", dateTime: "28/11/2026, 21:00", status: "Comunidade",
+  conversationId: null, communityId: 7, googleUrl: "https://calendar.google.com/calendar/render?x=2",
+};
 
 async function renderScreen(nav = { navigate: jest.fn(), addListener: () => () => {} }) {
   render(<Encontros navigation={nav} />);
@@ -43,7 +48,7 @@ describe("Encontros — cards ricos", () => {
   it("mostra status, data/hora, local e botões", async () => {
     await renderScreen();
     expect(screen.getByText("Regis")).toBeTruthy();
-    expect(screen.getByText("Agendado")).toBeTruthy();
+    expect(screen.getByText("Encontro 1:1")).toBeTruthy(); // selo verde do encontro entre duas pessoas
     expect(screen.getByText("18/11/2026, 15:07")).toBeTruthy();
     expect(screen.getByText("Centro")).toBeTruthy();
     expect(screen.getByTestId("match-chat-sched-3")).toBeTruthy();
@@ -74,5 +79,64 @@ describe("Encontros — cards ricos", () => {
     fetchMatches.mockResolvedValue([]);
     render(<Encontros navigation={{ navigate: jest.fn(), addListener: () => () => {} }} />);
     expect(await screen.findByTestId("encontros-empty")).toBeTruthy();
+  });
+});
+
+describe("Encontros — 1:1 x evento de comunidade", () => {
+  beforeEach(() => {
+    fetchMatches.mockResolvedValue([AGENDADO, COMUNIDADE]);
+  });
+
+  it("cada tipo tem seu selo, seu botão principal e o mesmo 'Desistir'", async () => {
+    await renderScreen();
+    const [selo1, selo2] = screen.getAllByTestId("encontro-selo");
+    expect(selo1).toHaveTextContent(/Encontro 1:1/);
+    expect(selo2).toHaveTextContent(/Comunidade/);
+    expect(screen.getByTestId("match-chat-sched-3")).toHaveTextContent(/Abrir chat/);
+    expect(screen.getByTestId("match-chat-comm-12")).toHaveTextContent(/Abrir grupo/);
+    // Antes era "Cancelar presença" (longo) e espremia o botão roxo.
+    expect(screen.getByTestId("match-desistir-comm-12")).toHaveTextContent(/^Desistir$/);
+    expect(screen.queryByText("Cancelar presença")).toBeNull();
+  });
+
+  it("botões não encolhem nem quebram o texto em duas linhas", async () => {
+    await renderScreen();
+    for (const id of ["match-chat-comm-12", "match-google-comm-12", "match-desistir-comm-12"]) {
+      const botao = screen.getByTestId(id);
+      const estilo = StyleSheet.flatten(typeof botao.props.style === "function" ? botao.props.style({ pressed: false }) : botao.props.style);
+      expect(estilo.flexShrink).toBe(0);
+    }
+    ["Abrir grupo", "Agenda", "Desistir"].forEach((texto) => {
+      screen.getAllByText(texto).forEach((t) => expect(t.props.numberOfLines).toBe(1));
+    });
+  });
+
+  it("o card da comunidade tem acento roxo; o 1:1 não", async () => {
+    await renderScreen();
+    const comunidade = StyleSheet.flatten(screen.getByTestId("match-comm-12").props.style);
+    const umAUm = StyleSheet.flatten(screen.getByTestId("match-sched-3").props.style);
+    expect(comunidade.borderLeftWidth).toBe(4);
+    expect(comunidade.borderColor).toBeTruthy();
+    expect(umAUm.borderLeftWidth).toBeUndefined();
+  });
+
+  it("'Abrir grupo' leva ao hub da comunidade", async () => {
+    const { nav } = await renderScreen();
+    fireEvent.press(screen.getByTestId("match-chat-comm-12"));
+    expect(nav.navigate).toHaveBeenCalledWith("Community", { communityId: 7 });
+  });
+
+  it("'Desistir' no evento de comunidade cancela só a presença", async () => {
+    cancelEncontro.mockResolvedValue({ success: true, tipo: "comunidade" });
+    const alerta = jest.spyOn(Alert, "alert");
+    await renderScreen();
+    fireEvent.press(screen.getByTestId("match-desistir-comm-12"));
+    const [titulo, mensagem, botoes] = alerta.mock.calls.at(-1);
+    expect(titulo).toBe("Desistir do evento");
+    expect(mensagem).toMatch(/O evento continua para os outros participantes/);
+    await act(async () => { await botoes.find((b) => b.text === "Desistir").onPress(); });
+    expect(cancelEncontro).toHaveBeenCalledWith(COMUNIDADE);
+    await waitFor(() => expect(screen.queryByTestId("match-comm-12")).toBeNull());
+    alerta.mockRestore();
   });
 });
