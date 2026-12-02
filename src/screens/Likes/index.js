@@ -120,12 +120,20 @@ export default function Likes({ navigation, route }) {
     };
   }, [carregar, navigation]);
 
+  // Updater PURO: só calcula a lista nova.
   const tirar = (id) =>
-    setLikes((lista) => {
-      const nova = lista.filter((l) => String(l.id) !== String(id));
-      setLikesCount(nova.length);
-      return nova;
-    });
+    setLikes((lista) => lista.filter((l) => String(l.id) !== String(id)));
+
+  // O contador global (faixa "Quem curtiu você" em Conversas e o indicador)
+  // acompanha a lista DEPOIS da renderização. Antes ele era publicado de
+  // dentro do updater do setLikes: o React roda o updater enquanto renderiza
+  // <Likes>, e o aviso aos ouvintes mudava o estado do <LikesBanner> no meio
+  // — "Cannot update a component (LikesBanner) while rendering a different
+  // component (Likes)". Sem lista carregada (ou com erro) não publica nada.
+  useEffect(() => {
+    if (estado.loading || estado.erro) return;
+    setLikesCount(likes.length);
+  }, [likes, estado.loading, estado.erro]);
 
   async function passar(like) {
     setOcupado(like.id);

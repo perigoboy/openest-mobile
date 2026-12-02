@@ -1,6 +1,8 @@
 import React, { createContext, useState, useEffect, useContext, useRef } from 'react';
+import { Alert } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import api from '../services/api';
+import { definirAoExpirarSessao, liberarSessao } from '../services/session';
 import { unregisterPushNotificationsAsync } from '../services/notifications';
 import { classifyNetworkError } from '../services/networkErrors';
 import { getApiUrl } from '../config/apiUrl';
@@ -105,6 +107,7 @@ export function AuthProvider({ children }) {
       await SecureStore.setItemAsync('user_token', token);
       await SecureStore.setItemAsync('user_data', JSON.stringify(sessao));
 
+      liberarSessao(); // sessão nova: um 401 futuro volta a ser tratado
       setUser(sessao);
     } catch (error) {
       logAuthError('Erro no login', error);
@@ -132,6 +135,7 @@ export function AuthProvider({ children }) {
       await SecureStore.setItemAsync('user_token', token);
       await SecureStore.setItemAsync('user_data', JSON.stringify(userData));
 
+      liberarSessao();
       setUser(userData);
     } catch (error) {
       logAuthError('Erro no cadastro', error);
@@ -142,16 +146,24 @@ export function AuthProvider({ children }) {
   // Atualiza o usuário logado em memória + SecureStore (foto, nome, etc.).
   // Usado pela tela de Perfil ao salvar/enviar foto, para o avatar do topo da
   // Descoberta e o do Perfil refletirem a mudança na hora.
+  // Updater PURO: a gravação no SecureStore fica no efeito logo abaixo.
   async function updateUser(partial) {
     if (!partial || typeof partial !== "object") return;
-    setUser((current) => {
-      const next = comAvatar({ ...(current || {}), ...partial });
-      SecureStore.setItemAsync("user_data", JSON.stringify(next)).catch((error) =>
-        console.error("Erro ao salvar dados do usuário:", error)
-      );
-      return next;
-    });
+    setUser((current) => comAvatar({ ...(current || {}), ...partial }));
   }
+
+  // Sessão alterada (updateUser, login...) → salva no SecureStore. Antes a
+  // gravação ficava DENTRO do updater do setUser, que o React roda durante a
+  // renderização (e duas vezes no StrictMode). Sem usuário (logout ou sessão
+  // expirada) não grava nada.
+  useEffect(() => {
+    if (loading || !user) return;
+    // Salvar é só conveniência: nenhum erro do armazenamento (síncrono ou não)
+    // pode derrubar o AuthProvider — e com ele o app inteiro.
+    Promise.resolve()
+      .then(() => SecureStore.setItemAsync("user_data", JSON.stringify(user)))
+      .catch((error) => console.error("Erro ao salvar dados do usuário:", error));
+  }, [user, loading]);
 
   // Foto do usuário logado: o login devolvia só { id, name, email } e a sessão
   // ficava sem foto_url/photos (o "É um Match!" caía nas iniciais). Ao abrir
@@ -176,6 +188,24 @@ export function AuthProvider({ children }) {
     return () => { cancelado = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
+
+  // Token vencido, inválido ou conta banida (401 em qualquer chamada): encerra
+  // a sessão e volta para o Login com o aviso. Sem a chamada de "remover push"
+  // do signOut: ela é autenticada e daria 401 de novo com o token vencido.
+  useEffect(() => {
+    definirAoExpirarSessao(async (motivo) => {
+      perfilSincronizado.current = null;
+      await SecureStore.deleteItemAsync('user_token').catch(() => {});
+      await SecureStore.deleteItemAsync('user_data').catch(() => {});
+      setUser(null);
+      if (motivo === 'banida') {
+        Alert.alert('Conta banida', 'Sua conta foi banida por violação das nossas diretrizes.');
+      } else {
+        Alert.alert('Sessão expirada', 'Entre de novo para continuar.');
+      }
+    });
+    return () => definirAoExpirarSessao(null);
+  }, []);
 
   // Função de Logout
   async function signOut() {

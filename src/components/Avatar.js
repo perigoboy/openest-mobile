@@ -2,8 +2,10 @@ import React, { useEffect, useState } from "react";
 import { View, Image, Text, StyleSheet } from "react-native";
 import { useThemedStyles } from "../contexts/ThemeContext";
 
+// `name` pode chegar null (ex.: aviso de mensagem sem nome do remetente): o
+// valor padrão só vale para undefined e `null.trim()` derrubava a tela.
 function getInitials(name = "") {
-  return name
+  return String(name ?? "")
     .trim()
     .split(" ")
     .filter(Boolean)
