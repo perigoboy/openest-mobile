@@ -214,27 +214,40 @@ export default function Encontros({ navigation }) {
     if (item?.googleUrl) Linking.openURL(item.googleUrl);
   }, []);
 
+  // "Desistir" só encerra o que é do card — NUNCA o match nem a conversa:
+  //   • encontro 1:1 marcado → desmarca o encontro (o card do chat vira
+  //     "Encontro cancelado"); • convite → cancela/recusa o convite;
+  //   • evento de comunidade → cancela só a minha presença.
+  // Chama apenas DELETE /api/events/cancelar/:id (nunca a rota de desfazer match).
   const handleDesistir = useCallback((item) => {
     const comunidade = item?.tipo === "comunidade";
     const convite = item?.tipo === "convite";
     const recebido = convite && item.confirmation === "waiting_me";
     Alert.alert(
-      comunidade ? "Desistir do evento" : convite ? (recebido ? "Recusar convite" : "Cancelar convite") : "Desistir do encontro",
+      comunidade ? "Desistir do evento" : convite ? (recebido ? "Recusar convite" : "Cancelar convite") : "Desmarcar encontro",
       comunidade
         ? `Sua presença em “${item.titulo || item.name}” será cancelada. O evento continua para os outros participantes.`
         : convite
           ? `${recebido ? "Recusar" : "Cancelar"} o convite de encontro com ${item.name}? O match e a conversa continuam.`
-          : `Remover o encontro com ${item.name} da sua lista?`,
+          : "Deseja desmarcar este encontro? Vocês continuarão com o match e poderão conversar normalmente pelo chat.",
       [
         { text: "Voltar", style: "cancel" },
         {
-          text: convite ? (recebido ? "Recusar" : "Cancelar convite") : "Desistir",
+          text: comunidade ? "Desistir" : convite ? (recebido ? "Recusar" : "Cancelar convite") : "Desmarcar",
           style: "destructive",
           onPress: async () => {
             try {
               await cancelEncontro(item);
+              // Sai só daqui: a conversa continua na aba Conversas.
               setMatches((prev) => prev.filter((m) => m.id !== item.id));
             } catch (error) {
+              if (error?.response?.status === 404) {
+                // Já tinha sido desmarcado (ex.: pelo outro lado): some daqui também.
+                setMatches((prev) => prev.filter((m) => m.id !== item.id));
+                loadMatches(true);
+                Alert.alert("Encontro já cancelado", "Este encontro já tinha sido cancelado. O match e a conversa continuam.");
+                return;
+              }
               console.error("Erro ao desistir do encontro:", error);
               Alert.alert("Erro", "Não foi possível remover este encontro.");
             }
@@ -242,7 +255,7 @@ export default function Encontros({ navigation }) {
         },
       ]
     );
-  }, []);
+  }, [loadMatches]);
 
   return (
     <SafeAreaView style={styles.container} edges={["top", "left", "right"]}>

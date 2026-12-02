@@ -888,4 +888,20 @@ describe("Chat — card Encontro marcado", () => {
     renderChat();
     expect(screen.getByText("Convite recusado")).toBeTruthy();
   });
+
+  it("encontro desmarcado em Encontros: o card vira 'Encontro cancelado' e a conversa segue", () => {
+    mockChatState({
+      messages: [
+        { id: "10", text: "❌ Encontro Cancelado", time: "10:05", isMine: true, isImage: false, status: "read", inviteStatus: "meeting_canceled", meeting: null },
+        { id: "11", text: "❌ Convite Cancelado", time: "10:06", isMine: false, isImage: false, status: "read", inviteStatus: "canceled", meeting: null },
+      ],
+    });
+    renderChat();
+    expect(screen.getByTestId("invite-status-meeting_canceled")).toHaveTextContent(/Encontro cancelado/);
+    expect(screen.getByTestId("invite-status-canceled")).toHaveTextContent(/Convite cancelado/);
+    expect(screen.queryByTestId("meeting-card")).toBeNull();
+    expect(screen.queryByText("❌ Encontro Cancelado")).toBeNull();
+    // A conversa continua: dá para escrever normalmente.
+    expect(screen.getByTestId("chat-message-input")).toBeTruthy();
+  });
 });

@@ -2,12 +2,13 @@ import React from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import { Alert, Linking, StyleSheet } from "react-native";
 import Encontros from "../../src/screens/Encontros";
-import { fetchMatches, cancelEncontro } from "../../src/services/match";
+import { fetchMatches, cancelEncontro, unmatch } from "../../src/services/match";
 
 jest.mock("../../src/services/match", () => ({
   ...jest.requireActual("../../src/services/match"),
   fetchMatches: jest.fn(),
   cancelEncontro: jest.fn(),
+  unmatch: jest.fn(),
 }));
 jest.mock("expo-linear-gradient", () => {
   const { View } = require("react-native");
@@ -80,6 +81,68 @@ describe("Encontros — cards ricos", () => {
     fetchMatches.mockResolvedValue([]);
     render(<Encontros navigation={{ navigate: jest.fn(), addListener: () => () => {} }} />);
     expect(await screen.findByTestId("encontros-empty")).toBeTruthy();
+  });
+});
+
+describe("Encontros — 'Desistir' do encontro 1:1 desmarca só o encontro", () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it("confirma que o match continua, chama só o cancelamento (nunca o desfazer match) e tira só o card", async () => {
+    cancelEncontro.mockResolvedValue({ success: true, tipo: "agendado", status: "cancelado" });
+    const alerta = jest.spyOn(Alert, "alert");
+    await renderScreen();
+
+    fireEvent.press(screen.getByTestId("match-desistir-sched-3"));
+    const [titulo, mensagem, botoes] = alerta.mock.calls.at(-1);
+    expect(titulo).toBe("Desmarcar encontro");
+    expect(mensagem).toBe("Deseja desmarcar este encontro? Vocês continuarão com o match e poderão conversar normalmente pelo chat.");
+    expect(botoes.map((b) => b.text)).toEqual(["Voltar", "Desmarcar"]);
+
+    await act(async () => { await botoes.find((b) => b.text === "Desmarcar").onPress(); });
+    expect(cancelEncontro).toHaveBeenCalledTimes(1);
+    expect(cancelEncontro).toHaveBeenCalledWith(AGENDADO);
+    expect(unmatch).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByTestId("match-sched-3")).toBeNull());
+    // Os outros cards continuam (a lista só perdeu o encontro desmarcado).
+    expect(screen.getByTestId("match-match-abc")).toBeTruthy();
+    expect(alerta).toHaveBeenCalledTimes(1); // sem alerta de erro
+  });
+
+  it("'Voltar' não cancela nada", async () => {
+    const alerta = jest.spyOn(Alert, "alert");
+    await renderScreen();
+    fireEvent.press(screen.getByTestId("match-desistir-sched-3"));
+    const [, , botoes] = alerta.mock.calls.at(-1);
+    expect(botoes[0]).toMatchObject({ text: "Voltar", style: "cancel" });
+    expect(cancelEncontro).not.toHaveBeenCalled();
+    expect(screen.getByTestId("match-sched-3")).toBeTruthy();
+  });
+
+  it("já desmarcado pelo outro lado (404): o card sai, a lista recarrega e avisa que o match continua", async () => {
+    cancelEncontro.mockRejectedValue(Object.assign(new Error("404"), { response: { status: 404 } }));
+    const alerta = jest.spyOn(Alert, "alert");
+    await renderScreen();
+    fetchMatches.mockResolvedValue([MATCH]);
+
+    fireEvent.press(screen.getByTestId("match-desistir-sched-3"));
+    const [, , botoes] = alerta.mock.calls.at(-1);
+    await act(async () => { await botoes.find((b) => b.text === "Desmarcar").onPress(); });
+    await waitFor(() => expect(screen.queryByTestId("match-sched-3")).toBeNull());
+    expect(fetchMatches.mock.calls.length).toBeGreaterThanOrEqual(2); // recarregou a lista
+    expect(alerta).toHaveBeenLastCalledWith("Encontro já cancelado", expect.stringMatching(/O match e a conversa continuam/));
+    expect(unmatch).not.toHaveBeenCalled();
+  });
+
+  it("erro de rede: o card fica e o erro aparece", async () => {
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    cancelEncontro.mockRejectedValue(new Error("Network Error"));
+    const alerta = jest.spyOn(Alert, "alert");
+    await renderScreen();
+    fireEvent.press(screen.getByTestId("match-desistir-sched-3"));
+    const [, , botoes] = alerta.mock.calls.at(-1);
+    await act(async () => { await botoes.find((b) => b.text === "Desmarcar").onPress(); });
+    expect(screen.getByTestId("match-sched-3")).toBeTruthy();
+    expect(alerta).toHaveBeenLastCalledWith("Erro", "Não foi possível remover este encontro.");
   });
 });
 

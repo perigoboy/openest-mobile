@@ -2,6 +2,8 @@
 // remetente + selo do perfil (Casal / Individual), citações estilo WhatsApp,
 // câmera nativa e fotos de visualização única. No canal de Avisos, quem não é
 // admin vê o aviso no lugar da barra de digitação (o servidor também bloqueia).
+// Tocar no nome do grupo (cabeçalho) abre os membros do grupo, como no
+// WhatsApp; tocar num membro abre o perfil com Stories e Curtir / Dar Match.
 // A sala do socket só fica ativa com a tela em foco (abas continuam montadas).
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -15,6 +17,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  TouchableOpacity,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -38,7 +41,8 @@ import {
   sendGroupImage,
   sendGroupText,
 } from "../../services/communities";
-import { ProfileBadge, corDoRemetente } from "../../components/communities/CommunityBits";
+import { ProfileBadge, corDoRemetente, membros } from "../../components/communities/CommunityBits";
+import { GroupMembersSheet } from "../../components/communities/CommunitySheets";
 import MemberProfileModal, { apiErrorText, enviarCurtida } from "../../components/MemberProfileModal";
 import { fetchUserProfile } from "../../services/likes";
 import MatchCelebrationModal from "../../components/MatchCelebrationModal";
@@ -89,6 +93,7 @@ function GroupChat({ communityId, groupId, navigation }) {
   const [perfilAutor, setPerfilAutor] = useState(null);
   const [relacoes, setRelacoes] = useState({}); // { [userId]: { relationshipWithMe, conversationId } }
   const [matchCom, setMatchCom] = useState(null); // { id, name, avatar, conversationId } → "É um Match!"
+  const [membrosAbertos, setMembrosAbertos] = useState(false); // folha "Membros do grupo"
   const [anexo, setAnexo] = useState(false);
   const [previa, setPrevia] = useState(null);
   const [visor, setVisor] = useState(null);
@@ -231,6 +236,11 @@ function GroupChat({ communityId, groupId, navigation }) {
 
   const ehAvisos = !!grupo?.is_announcement;
   const autor = (m) => (String(m.sender_id) === meuId ? "Você" : m.sender?.name || "Alguém");
+  // Subtítulo do cabeçalho: quantos membros e a dica de que dá para tocar.
+  const totalMembros = typeof grupo?.member_count === "number" ? grupo.member_count : null;
+  const subtituloDoGrupo = totalMembros == null
+    ? "Toque para ver os membros"
+    : ehAvisos ? `Só admins enviam · ${membros(totalMembros)}` : `${membros(totalMembros)} · toque para ver`;
 
   const guardarRelacao = (userId, relacao) => setRelacoes((r) => ({ ...r, [String(userId)]: relacao }));
 
@@ -403,13 +413,25 @@ function GroupChat({ communityId, groupId, navigation }) {
         >
           <Ionicons name="chevron-back" size={26} color={colors.textPrimary} />
         </Pressable>
-        <View style={[styles.groupIcon, ehAvisos && styles.groupIconAnnouncement]}>
-          <Ionicons name={ehAvisos ? "megaphone" : "people"} size={18} color={ehAvisos ? colors.accent : colors.textSecondary} />
-        </View>
-        <View style={styles.headerTexts}>
-          <Text style={styles.headerTitle} numberOfLines={1} accessibilityRole="header">{grupo?.name || "Grupo"}</Text>
-          <Text style={styles.headerSubtitle} numberOfLines={1}>{ehAvisos ? "Só administradores enviam" : "Toque e segure uma mensagem para responder"}</Text>
-        </View>
+        {/* Avatar + nome do grupo: toque abre os membros (estilo WhatsApp). */}
+        <TouchableOpacity
+          testID="community-chat-header-info"
+          style={styles.headerInfo}
+          activeOpacity={0.6}
+          onPress={() => setMembrosAbertos(true)}
+          disabled={!grupo}
+          accessibilityRole="button"
+          accessibilityLabel={`${grupo?.name || "Grupo"}. ${subtituloDoGrupo}`}
+          accessibilityHint="Abre a lista de membros do grupo"
+        >
+          <View style={[styles.groupIcon, ehAvisos && styles.groupIconAnnouncement]}>
+            <Ionicons name={ehAvisos ? "megaphone" : "people"} size={18} color={ehAvisos ? colors.accent : colors.textSecondary} />
+          </View>
+          <View style={styles.headerTexts}>
+            <Text style={styles.headerTitle} numberOfLines={1}>{grupo?.name || "Grupo"}</Text>
+            <Text style={styles.headerSubtitle} numberOfLines={1} testID="community-chat-header-subtitle">{subtituloDoGrupo}</Text>
+          </View>
+        </TouchableOpacity>
       </View>
 
         <View style={styles.messages}>
@@ -513,6 +535,12 @@ function GroupChat({ communityId, groupId, navigation }) {
         onClose={() => setPerfilAutor(null)}
         onRelationChange={guardarRelacao}
       />
+      <GroupMembersSheet
+        visible={membrosAbertos}
+        community={{ id: communityId }}
+        group={grupo}
+        onClose={() => setMembrosAbertos(false)}
+      />
       <MatchCelebrationModal
         visible={!!matchCom}
         other={matchCom || undefined}
@@ -549,6 +577,8 @@ const createStyles = (colors) =>
       borderBottomColor: colors.border,
     },
     headerIcon: { width: 40, height: 44, alignItems: "center", justifyContent: "center" },
+    // Área tocável do cabeçalho (avatar + nome + subtítulo) ocupa o resto da linha.
+    headerInfo: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", columnGap: 8, height: 50, paddingRight: spacing.sm, borderRadius: radius.md },
     groupIcon: { width: 38, height: 38, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: colors.surfaceMuted },
     groupIconAnnouncement: { backgroundColor: colors.primarySoft },
     headerTexts: { flex: 1, minWidth: 0 },

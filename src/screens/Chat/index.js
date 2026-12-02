@@ -48,7 +48,7 @@ import {
 } from "../../services/activeConversation";
 import { useAuth } from "../../contexts/AuthContext";
 import { useChat } from "../../hooks/useChat";
-import { MESSAGE_STATUS, buildReplyQuote, replyQuoteText } from "../../utils/chatMessages";
+import { INVITE_STATUS_LABELS, MESSAGE_STATUS, buildReplyQuote, replyQuoteText } from "../../utils/chatMessages";
 import { resolveMediaUrl } from "../../utils/mediaUrl";
 import { tapLight } from "../../utils/haptics";
 
@@ -262,13 +262,15 @@ function MessageBubble({
         </View>
       </>
     );
-  } else if (message.inviteStatus === "rejected") {
+  } else if (INVITE_STATUS_LABELS[message.inviteStatus]) {
+    // Convite recusado/cancelado ou encontro desmarcado: aviso discreto no
+    // lugar do card. O match e a conversa continuam.
     body = (
       <View style={styles.inlineRow}>
-        <View style={styles.deletedRow}>
+        <View style={styles.deletedRow} testID={`invite-status-${message.inviteStatus}`}>
           <Ionicons name="close-circle-outline" size={15} color={mine ? styles.metaTimeSent.color : styles.metaTimeReceived.color} />
           <Text style={[styles.messageText, styles.deletedText, mine ? styles.textSent : styles.textReceived]}>
-            Convite recusado
+            {INVITE_STATUS_LABELS[message.inviteStatus]}
           </Text>
         </View>
         <MessageMeta message={message} />

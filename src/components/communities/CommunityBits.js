@@ -16,6 +16,7 @@ export const iniciais = (nome = "") =>
     .join("") || "?";
 
 export const participantes = (n = 0) => `${n} ${n === 1 ? "participante" : "participantes"}`;
+export const membros = (n = 0) => `${n} ${n === 1 ? "membro" : "membros"}`;
 
 export function formatarDataEvento(valor) {
   const d = new Date(valor);

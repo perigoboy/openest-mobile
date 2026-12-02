@@ -12,7 +12,7 @@ import CommunityChat from "../../src/screens/Communities/CommunityChat";
 import CommunityEvents from "../../src/screens/Communities/CommunityEvents";
 import Likes from "../../src/screens/Likes";
 import { fetchReceivedLikes, fetchUserProfile, likeUser, passUser, setLikesCount } from "../../src/services/likes";
-import { fetchCommunity, fetchCommunityEvents, fetchGroupMessages, fetchMembers } from "../../src/services/communities";
+import { fetchCommunity, fetchCommunityEvents, fetchGroupMembers, fetchGroupMessages, fetchMembers } from "../../src/services/communities";
 import { navigateToChat } from "../../src/routes/navigationRef";
 
 jest.mock("@expo/vector-icons", () => {
@@ -63,6 +63,7 @@ jest.mock("../../src/services/communities", () => {
     rsvpCommunityEvent: jest.fn(),
     fetchMembers: jest.fn(),
     fetchRequests: jest.fn().mockResolvedValue([]),
+    fetchGroupMembers: jest.fn(),
     fetchGroupMessages: jest.fn(),
     markGroupRead: jest.fn().mockResolvedValue({ ok: true }),
   };
@@ -159,6 +160,68 @@ describe("Participantes da comunidade", () => {
     fireEvent.press(screen.getByTestId("member-bia"));
     expect(await screen.findByTestId("member-profile-footer")).toBeTruthy();
     expect(fetchUserProfile).toHaveBeenCalledWith("bia");
+  });
+});
+
+describe("Chat de grupo — toque no nome do grupo abre os membros", () => {
+  const navegacao = () => ({ navigate: jest.fn(), addListener: jest.fn(() => jest.fn()), isFocused: () => true });
+  const MEMBROS = {
+    community: { id: 5, name: "teste2" },
+    group: { id: 11, name: "Geral", is_announcement: false, member_count: 3 },
+    members: [
+      { id: "ana", name: "Ana Souza", avatar: null, photos: [], role: "admin", relationship_label: "Casal", partner: null },
+      { id: "bia", name: "Bia Lima", avatar: "https://res.cloudinary.com/x/bia1.jpg", photos: ["https://res.cloudinary.com/x/bia1.jpg"], role: "member", relationship_label: "Individual", partner: null },
+      { id: "me", name: "Teste Tres", avatar: null, photos: [], role: "member", relationship_label: "Individual", partner: null },
+    ],
+  };
+  const abrirGrupo = async (grupo = { id: 11, community_id: 5, name: "Geral", is_announcement: false, member_count: 3 }) => {
+    fetchGroupMessages.mockResolvedValue({ group: grupo, can_send: true, pagination: { hasNext: false }, messages: [] });
+    fetchGroupMembers.mockResolvedValue(MEMBROS);
+    comToast(<CommunityChat navigation={navegacao()} route={{ params: { communityId: 5, groupId: 11 } }} />);
+    return screen.findByTestId("community-chat-header-info");
+  };
+
+  it("cabeçalho clicável com o nome do grupo e '3 membros · toque para ver'", async () => {
+    const cabecalho = await abrirGrupo();
+    expect(cabecalho).toHaveTextContent(/Geral/);
+    expect(screen.getByTestId("community-chat-header-subtitle")).toHaveTextContent("3 membros · toque para ver");
+    expect(cabecalho.props.accessibilityRole).toBe("button");
+    expect(cabecalho.props.accessibilityLabel).toMatch(/Geral/);
+  });
+
+  it("Avisos: o subtítulo lembra que só admins enviam (e o cabeçalho continua clicável)", async () => {
+    const cabecalho = await abrirGrupo({ id: 11, community_id: 5, name: "Avisos", is_announcement: true, member_count: 1 });
+    expect(screen.getByTestId("community-chat-header-subtitle")).toHaveTextContent("Só admins enviam · 1 membro");
+    fireEvent.press(cabecalho);
+    expect(await screen.findByTestId("group-members-sheet")).toBeTruthy();
+  });
+
+  it("tocar no nome abre 'Membros do grupo' com Admin e o formato; tocar num membro abre o perfil (Stories + Curtir)", async () => {
+    fetchUserProfile.mockResolvedValue(PERFIL_BIA);
+    likeUser.mockResolvedValue({ matched: false, status: "liked_by_me" });
+    fireEvent.press(await abrirGrupo());
+
+    const folha = await screen.findByTestId("group-members-sheet");
+    expect(fetchGroupMembers).toHaveBeenCalledWith(5, 11);
+    expect(within(folha).getByText("Membros do grupo")).toBeTruthy();
+    expect(await within(folha).findByText("Geral · teste2")).toBeTruthy();
+    expect(within(folha).getByText("3 membros")).toBeTruthy();
+    expect(within(folha).getByText("Admin")).toBeTruthy();
+    expect(within(folha).getByText("Casal")).toBeTruthy();
+    expect(within(folha).getByText("Teste Tres (você)")).toBeTruthy();
+    expect(screen.getByTestId("member-me").props.accessibilityState?.disabled).toBe(true);
+
+    fireEvent.press(screen.getByTestId("member-bia"));
+    expect(await screen.findByTestId("member-profile-footer")).toBeTruthy();
+    expect(fetchUserProfile).toHaveBeenCalledWith("bia");
+    expect(screen.getAllByTestId("stories-bar").length).toBeGreaterThan(0);
+    fireEvent.press(await screen.findByTestId("member-profile-action-like"));
+    await waitFor(() => expect(likeUser).toHaveBeenCalledWith("bia", { source: "community", communityId: 5 }));
+  });
+
+  it("sem a contagem ainda, o subtítulo só convida a tocar", async () => {
+    await abrirGrupo({ id: 11, community_id: 5, name: "Geral", is_announcement: false });
+    expect(screen.getByTestId("community-chat-header-subtitle")).toHaveTextContent("Toque para ver os membros");
   });
 });
 

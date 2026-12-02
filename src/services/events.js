@@ -16,7 +16,8 @@ export async function respondInvite(messageId, resposta) {
   return data;
 }
 
-// DELETE /api/events/cancelar/:id — cancela um encontro agendado.
+// DELETE /api/events/cancelar/:id — desmarca um encontro agendado (o match e
+// a conversa continuam).
 export async function cancelEvent(eventId) {
   const { data } = await api.delete(`/api/events/cancelar/${encodeURIComponent(eventId)}`);
   return data;
