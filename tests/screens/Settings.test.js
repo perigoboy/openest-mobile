@@ -19,12 +19,14 @@ jest.mock('../../src/contexts/AuthContext', () => ({
 // ---------------------------------------------------------------
 const mockApiGet = jest.fn();
 const mockApiDelete = jest.fn();
+const mockApiPatch = jest.fn();
 
 jest.mock('../../src/services/api', () => ({
   __esModule: true,
   default: {
     get: (...args) => mockApiGet(...args),
     delete: (...args) => mockApiDelete(...args),
+    patch: (...args) => mockApiPatch(...args),
   },
 }));
 
@@ -240,7 +242,8 @@ describe('Settings — alterar senha (modal)', () => {
     );
   });
 
-  it('valida os campos e informa que a rota da API chega em breve (TODO backend)', async () => {
+  it('troca a senha de verdade (PATCH /api/users/change-password) e fecha o modal', async () => {
+    mockApiPatch.mockResolvedValueOnce({ data: { message: 'Senha alterada com sucesso!' } });
     renderSettings();
     await pressButton('btn-change-password');
     await fillInput('input-current-password', 'senha123');
@@ -248,14 +251,24 @@ describe('Settings — alterar senha (modal)', () => {
     await fillInput('input-confirm-password', 'nova123');
     await pressButton('btn-submit-password');
 
-    expect(Alert.alert).toHaveBeenCalledWith(
-      'Em breve',
-      'A alteração de senha estará disponível em breve.'
-    );
-    // Modal fecha depois do envio
+    expect(mockApiPatch).toHaveBeenCalledWith('/api/users/change-password', { currentPassword: 'senha123', newPassword: 'nova123' });
+    expect(Alert.alert).not.toHaveBeenCalled();
     await waitFor(() => {
       expect(screen.queryByTestId('input-current-password')).toBeNull();
     });
+  });
+
+  it('senha atual errada: mostra o erro da API e mantém o modal aberto', async () => {
+    mockApiPatch.mockRejectedValueOnce({ response: { status: 400, data: { error: 'A senha atual está incorreta.' } } });
+    renderSettings();
+    await pressButton('btn-change-password');
+    await fillInput('input-current-password', 'errada');
+    await fillInput('input-new-password', 'nova123');
+    await fillInput('input-confirm-password', 'nova123');
+    await pressButton('btn-submit-password');
+
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith('Erro', 'A senha atual está incorreta.'));
+    expect(screen.getByTestId('input-current-password')).toBeTruthy();
   });
 
   it('fecha o modal sem alterar nada ao cancelar', async () => {

@@ -41,6 +41,7 @@ import {
 import { ProfileBadge, corDoRemetente } from "../../components/communities/CommunityBits";
 import MemberProfileModal, { apiErrorText, enviarCurtida } from "../../components/MemberProfileModal";
 import { fetchUserProfile } from "../../services/likes";
+import MatchCelebrationModal from "../../components/MatchCelebrationModal";
 
 const GRUPO_MS = 5 * 60 * 1000;
 const SHEET_CLOSE_DELAY_MS = Platform.OS === "ios" ? 350 : 0;
@@ -87,6 +88,7 @@ function GroupChat({ communityId, groupId, navigation }) {
   // Autor da mensagem: perfil aberto (Stories) e relação comigo por pessoa.
   const [perfilAutor, setPerfilAutor] = useState(null);
   const [relacoes, setRelacoes] = useState({}); // { [userId]: { relationshipWithMe, conversationId } }
+  const [matchCom, setMatchCom] = useState(null); // { id, name, avatar, conversationId } → "É um Match!"
   const [anexo, setAnexo] = useState(false);
   const [previa, setPrevia] = useState(null);
   const [visor, setVisor] = useState(null);
@@ -249,10 +251,11 @@ function GroupChat({ communityId, groupId, navigation }) {
     try {
       const nova = await enviarCurtida(id, { community: { id: communityId } });
       guardarRelacao(id, nova);
-      toast.show(
-        nova.relationshipWithMe === "matched" ? `É um Match com ${nome}! 💜` : `Curtida enviada! ${nome} será notificado(a).`,
-        { type: "success" }
-      );
+      if (nova.relationshipWithMe === "matched") {
+        setTimeout(() => setMatchCom({ id, name: nome, avatar: msg.sender?.avatar || null, conversationId: nova.conversationId }), SHEET_CLOSE_DELAY_MS);
+      } else {
+        toast.show(`Curtida enviada! ${nome} será notificado(a).`, { type: "success" });
+      }
     } catch (err) {
       toast.show(apiErrorText(err), { type: "error" });
     }
@@ -509,6 +512,16 @@ function GroupChat({ communityId, groupId, navigation }) {
         community={{ id: communityId }}
         onClose={() => setPerfilAutor(null)}
         onRelationChange={guardarRelacao}
+      />
+      <MatchCelebrationModal
+        visible={!!matchCom}
+        other={matchCom || undefined}
+        onOpenChat={matchCom?.conversationId != null ? () => {
+          const atual = matchCom;
+          setMatchCom(null);
+          navigation?.navigate?.("Chat", { conversationId: atual.conversationId, contact: { id: atual.id, name: atual.name, avatar: atual.avatar } });
+        } : undefined}
+        onClose={() => setMatchCom(null)}
       />
     </SafeAreaView>
   );

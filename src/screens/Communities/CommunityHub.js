@@ -152,7 +152,7 @@ function Hub({ communityId, navigation }) {
       <Pressable onPress={voltarParaLista} style={styles.headerIcon} hitSlop={6} accessibilityRole="button" accessibilityLabel="Voltar para Comunidades" testID="community-back">
         <Ionicons name="chevron-back" size={26} color={colors.textPrimary} />
       </Pressable>
-      <Text style={styles.headerTitle} accessibilityRole="header">Comunidade</Text>
+      <Text style={styles.headerTitle} accessibilityRole="header" numberOfLines={1}>Comunidade</Text>
       {ativo ? (
         <Pressable onPress={() => setPainel("menu")} style={styles.headerIcon} hitSlop={6} accessibilityRole="button" accessibilityLabel="Mais opções da comunidade" testID="community-menu-button">
           <Ionicons name="ellipsis-vertical" size={20} color={colors.textSecondary} />

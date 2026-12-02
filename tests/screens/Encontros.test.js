@@ -185,3 +185,48 @@ describe("Encontros — quem confirmou presença", () => {
     expect(frase1a1({ ...item })).toBeNull();
   });
 });
+
+describe("Encontros — só convites reais (match sozinho não vira encontro)", () => {
+  const { normalizeEncontro } = jest.requireActual("../../src/services/match");
+  const CONVITE = normalizeEncontro({
+    id: "convite-12", tipo: "convite", titulo: "Jantar", matchName: "Bia", matchId: 4, otherUserId: "bia",
+    data_encontro: "2026-12-05T22:00:00.000Z", local: "Recife Antigo", confirmation: "waiting_them",
+    participants: [{ id: "me", name: "Eu", is_me: true, status: "confirmed" }, { id: "bia", name: "Bia", is_me: false, status: "pending" }],
+  });
+
+  it("subtítulo novo da tela", async () => {
+    fetchMatches.mockResolvedValue([]);
+    render(<Encontros navigation={{ navigate: jest.fn(), addListener: () => () => {} }} />);
+    expect(await screen.findByText("Seus encontros e eventos confirmados")).toBeTruthy();
+    expect(screen.queryByText("Matches e encontros marcados")).toBeNull();
+    expect(screen.getByText(/Envie um convite de encontro pelo chat/)).toBeTruthy();
+  });
+
+  it("convite enviado: data proposta, selo e 'Cancelar convite' (o match continua)", async () => {
+    fetchMatches.mockResolvedValue([CONVITE]);
+    cancelEncontro.mockResolvedValue({ success: true, tipo: "convite" });
+    await renderScreen();
+    expect(CONVITE.status).toBe("Convite enviado");
+    expect(CONVITE.dateTime).toBeTruthy();
+    expect(screen.getByText("Convite enviado")).toBeTruthy();
+    expect(screen.getByText(CONVITE.dateTime)).toBeTruthy();
+    expect(screen.getByTestId("encontro-confirmacao-convite-12")).toHaveTextContent(/Aguardando resposta de Bia/);
+    expect(screen.getByTestId("match-desistir-convite-12")).toHaveTextContent("Cancelar convite");
+
+    const alerta = jest.spyOn(Alert, "alert");
+    fireEvent.press(screen.getByTestId("match-desistir-convite-12"));
+    const [titulo, texto, botoes] = alerta.mock.calls.at(-1);
+    expect(titulo).toBe("Cancelar convite");
+    expect(texto).toMatch(/O match e a conversa continuam/);
+    await act(async () => { await botoes.find((b) => b.text === "Cancelar convite").onPress(); });
+    expect(cancelEncontro).toHaveBeenCalledWith(CONVITE);
+    alerta.mockRestore();
+  });
+
+  it("convite recebido vira 'Recusar'", async () => {
+    fetchMatches.mockResolvedValue([{ ...CONVITE, confirmation: "waiting_me", status: "Convite recebido" }]);
+    await renderScreen();
+    expect(screen.getByText("Convite recebido")).toBeTruthy();
+    expect(screen.getByTestId("match-desistir-convite-12")).toHaveTextContent("Recusar");
+  });
+});

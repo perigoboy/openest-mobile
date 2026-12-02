@@ -11,6 +11,8 @@ import { AuthProvider, useAuth } from '../../src/contexts/AuthContext';
 // ─────────────────────────────────────────────────────────────
 jest.mock('../../src/services/api', () => ({
   post: jest.fn(),
+  // Sincronização da foto (GET /api/users/perfil): por padrão a API não responde.
+  get: jest.fn(() => Promise.reject(new Error('offline'))),
 }));
 
 // ─────────────────────────────────────────────────────────────
@@ -93,7 +95,26 @@ describe('AuthContext — carregamento inicial', () => {
       expect(screen.getByTestId('signed').props.children).toBe('true');
     });
 
-    expect(screen.getByTestId('user').props.children).toBe(JSON.stringify(fakeUser));
+    // A sessão guarda também o avatar (null: o login antigo não tinha foto).
+    expect(screen.getByTestId('user').props.children).toBe(JSON.stringify({ ...fakeUser, avatar: null }));
+  });
+
+  it('completa a foto da sessão com GET /api/users/perfil (o "É um Match!" não cai nas iniciais)', async () => {
+    const foto = 'https://res.cloudinary.com/x/image/upload/regis.jpg';
+    SecureStore.getItemAsync.mockImplementation((key) => {
+      if (key === 'user_token') return Promise.resolve('jwt-fake');
+      if (key === 'user_data') return Promise.resolve(JSON.stringify({ id: 7, name: 'Regis Lindão', email: 'r@x.com' }));
+      return Promise.resolve(null);
+    });
+    api.get.mockResolvedValueOnce({ data: { id: 7, name: 'Regis Lindão', foto_url: foto, photos: [foto] } });
+
+    renderProvider();
+
+    await waitFor(() => expect(screen.getByTestId('user').props.children).toContain(foto));
+    const sessao = JSON.parse(screen.getByTestId('user').props.children);
+    expect(sessao).toMatchObject({ avatar: foto, foto_url: foto, photos: [foto] });
+    expect(api.get).toHaveBeenCalledWith('/api/users/perfil', { skipGlobalErrorHandler: true });
+    expect(SecureStore.setItemAsync).toHaveBeenCalledWith('user_data', expect.stringContaining(foto));
   });
 });
 
@@ -116,7 +137,7 @@ describe('AuthContext — signIn', () => {
       password: 'senha123',
     });
     expect(SecureStore.setItemAsync).toHaveBeenCalledWith('user_token', 'jwt-fake');
-    expect(SecureStore.setItemAsync).toHaveBeenCalledWith('user_data', JSON.stringify(fakeUser));
+    expect(SecureStore.setItemAsync).toHaveBeenCalledWith('user_data', JSON.stringify({ ...fakeUser, avatar: null }));
     expect(screen.getByTestId('signed').props.children).toBe('true');
   });
 

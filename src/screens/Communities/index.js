@@ -102,7 +102,11 @@ export default function Communities({ navigation, route }) {
         >
           <Ionicons name="chevron-back" size={26} color={colors.textPrimary} />
         </Pressable>
-        <Text style={styles.title} accessibilityRole="header">Comunidades</Text>
+        {/* Uma linha só (encolhe a fonte se precisar): com voltar + coração + "Nova",
+            em 320–360 dp "Comunidades" quebrava no meio da palavra. */}
+        <Text style={styles.title} accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} testID="communities-title">
+          Comunidades
+        </Text>
         {/* Indicador discreto: quantas pessoas curtiram você (abre a lista). */}
         <LikesIndicator onPress={() => navigation?.navigate?.("Likes", { from: "Communities" })} />
         <Pressable
@@ -113,7 +117,7 @@ export default function Communities({ navigation, route }) {
           accessibilityLabel="Nova comunidade"
         >
           <Ionicons name="add" size={18} color={colors.onPrimary} />
-          <Text style={styles.newButtonText}>Nova</Text>
+          <Text style={styles.newButtonText} numberOfLines={1}>Nova</Text>
         </Pressable>
       </View>
 

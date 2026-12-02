@@ -1,4 +1,5 @@
-// Encontros — matches e encontros marcados (espelha a /events do web).
+// Encontros — convites de encontro, encontros marcados e eventos de comunidade
+// confirmados (espelha a /events do web). Dar Match sozinho NÃO cria encontro.
 // Cards com foto (Cloudinary), selo de status, data/hora e local, e as ações
 // Abrir chat, Salvar na agenda e Desistir. Acompanha o tema claro/escuro.
 import React, { useCallback, useEffect, useState } from "react";
@@ -28,6 +29,8 @@ const SELOS = {
   Agendado: { label: "Encontro 1:1", icon: "heart", tom: "um" },
   Comunidade: { label: "Comunidade", icon: "people", tom: "grupo" },
   "A combinar": { label: "A combinar", icon: "person-outline", tom: "neutro" },
+  "Convite enviado": { label: "Convite enviado", icon: "hourglass-outline", tom: "neutro" },
+  "Convite recebido": { label: "Convite recebido", icon: "mail-unread-outline", tom: "neutro" },
 };
 
 function StatusBadge({ status }) {
@@ -88,6 +91,8 @@ function EventCard({ item, onOpenChat, onGoogle, onDesistir, onVerConfirmados })
   // Evento de comunidade: card com acento roxo, o botão leva ao grupo e
   // "Desistir" só cancela a presença (o evento continua para os outros).
   const comunidade = item.tipo === "comunidade";
+  const convite = item.tipo === "convite";
+  const rotuloDesistir = convite ? (item.confirmation === "waiting_me" ? "Recusar" : "Cancelar convite") : "Desistir";
   return (
     <View style={[styles.card, comunidade && styles.cardCommunity]} testID={`match-${item.id}`}>
       <View style={styles.cardTop}>
@@ -142,9 +147,9 @@ function EventCard({ item, onOpenChat, onGoogle, onDesistir, onVerConfirmados })
           style={({ pressed }) => [styles.actionBtn, styles.ghostBtn, pressed && styles.pressedSoft]}
           onPress={() => onDesistir(item)}
           accessibilityRole="button"
-          accessibilityLabel={comunidade ? `Desistir do evento ${item.titulo || item.name}` : `Desistir do encontro com ${item.name}`}
+          accessibilityLabel={comunidade ? `Desistir do evento ${item.titulo || item.name}` : convite ? `${rotuloDesistir}: encontro com ${item.name}` : `Desistir do encontro com ${item.name}`}
         >
-          <Text style={styles.desistirText} numberOfLines={1}>Desistir</Text>
+          <Text style={styles.desistirText} numberOfLines={1}>{rotuloDesistir}</Text>
         </Pressable>
       </View>
     </View>
@@ -211,15 +216,19 @@ export default function Encontros({ navigation }) {
 
   const handleDesistir = useCallback((item) => {
     const comunidade = item?.tipo === "comunidade";
+    const convite = item?.tipo === "convite";
+    const recebido = convite && item.confirmation === "waiting_me";
     Alert.alert(
-      comunidade ? "Desistir do evento" : "Desistir do encontro",
+      comunidade ? "Desistir do evento" : convite ? (recebido ? "Recusar convite" : "Cancelar convite") : "Desistir do encontro",
       comunidade
         ? `Sua presença em “${item.titulo || item.name}” será cancelada. O evento continua para os outros participantes.`
-        : `Remover o encontro com ${item.name} da sua lista?`,
+        : convite
+          ? `${recebido ? "Recusar" : "Cancelar"} o convite de encontro com ${item.name}? O match e a conversa continuam.`
+          : `Remover o encontro com ${item.name} da sua lista?`,
       [
-        { text: "Cancelar", style: "cancel" },
+        { text: "Voltar", style: "cancel" },
         {
-          text: "Desistir",
+          text: convite ? (recebido ? "Recusar" : "Cancelar convite") : "Desistir",
           style: "destructive",
           onPress: async () => {
             try {
@@ -239,7 +248,7 @@ export default function Encontros({ navigation }) {
     <SafeAreaView style={styles.container} edges={["top", "left", "right"]}>
       <View style={styles.header}>
         <Text style={styles.title} accessibilityRole="header">Encontros</Text>
-        <Text style={styles.subtitle}>Matches e encontros marcados</Text>
+        <Text style={styles.subtitle}>Seus encontros e eventos confirmados</Text>
       </View>
 
       {loading ? (
@@ -272,7 +281,7 @@ export default function Encontros({ navigation }) {
               </View>
               <Text style={styles.emptyTitle}>Você ainda não tem encontros</Text>
               <Text style={styles.emptySubtitle}>
-                Curtir perfis no Descobrir é o primeiro passo para marcar encontros por aqui.
+                Envie um convite de encontro pelo chat ou confirme presença num evento de comunidade para ele aparecer aqui.
               </Text>
             </View>
           }

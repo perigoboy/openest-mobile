@@ -3,11 +3,12 @@
 // selo da comunidade de origem, "Ver fotos" (Stories) e dois botões diretos:
 // Passar (X) e Dar Match (♥). Atualiza sozinha ao chegar uma curtida nova.
 import React, { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import Avatar from "../../components/Avatar";
 import MemberProfileModal, { apiErrorText } from "../../components/MemberProfileModal";
+import MatchCelebrationModal from "../../components/MatchCelebrationModal";
 import { ProfileBadge } from "../../components/communities/CommunityBits";
 import { useToast } from "../../components";
 import { fetchReceivedLikes, likeUser, passUser, setLikesCount } from "../../services/likes";
@@ -87,6 +88,7 @@ export default function Likes({ navigation, route }) {
   const [estado, setEstado] = useState({ loading: true, refreshing: false, erro: null });
   const [ocupado, setOcupado] = useState(null);
   const [perfil, setPerfil] = useState(null);
+  const [match, setMatch] = useState(null); // { like, conversationId } → "É um Match!"
 
   const carregar = useCallback(async (refreshing = false) => {
     setEstado((e) => ({ ...e, refreshing, erro: null }));
@@ -131,15 +133,18 @@ export default function Likes({ navigation, route }) {
   }
 
   function avisarMatch(like, conversationId) {
-    Alert.alert("É um Match! 💜", `Você e ${like.name} agora podem conversar no privado.`, [
-      { text: "Depois", style: "cancel" },
-      {
-        text: "Abrir chat",
-        onPress: () =>
-          conversationId != null &&
-          navigation?.navigate?.("Chat", { conversationId, contact: { id: like.id, name: like.name, avatar: like.avatar } }),
-      },
-    ]);
+    setMatch({ like, conversationId });
+  }
+
+  function abrirChatDoMatch() {
+    const atual = match;
+    setMatch(null);
+    if (atual?.conversationId != null) {
+      navigation?.navigate?.("Chat", {
+        conversationId: atual.conversationId,
+        contact: { id: atual.like.id, name: atual.like.name, avatar: atual.like.avatar },
+      });
+    }
   }
 
   async function curtir(like) {
@@ -220,6 +225,12 @@ export default function Likes({ navigation, route }) {
         onRelationChange={(id, nova) => {
           if (nova.relationshipWithMe === "matched") tirar(id);
         }}
+      />
+      <MatchCelebrationModal
+        visible={!!match}
+        other={{ name: match?.like?.name, avatar: match?.like?.avatar }}
+        onOpenChat={match?.conversationId != null ? abrirChatDoMatch : undefined}
+        onClose={() => setMatch(null)}
       />
     </SafeAreaView>
   );

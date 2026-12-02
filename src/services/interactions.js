@@ -1,6 +1,12 @@
 import api from "./api";
 
 export async function likeProfile(profileId) {
+  return (await likeProfileWithMatch(profileId)).match;
+}
+
+// Mesma curtida, com a conversa criada pelo match (para abrir o chat direto
+// do "É um Match!"): { match, conversationId }.
+export async function likeProfileWithMatch(profileId) {
   if (profileId === null || profileId === undefined || profileId === "") {
     throw new Error("Não foi possível curtir um perfil sem identificador.");
   }
@@ -10,7 +16,7 @@ export async function likeProfile(profileId) {
     throw new Error("A resposta da API de curtida não contém o resultado do match.");
   }
 
-  return data.match;
+  return { match: data.match, conversationId: data.match ? data.conversationId ?? null : null };
 }
 
 // Passar um perfil (swipe para a esquerda / botão X). Mesma rota do web:

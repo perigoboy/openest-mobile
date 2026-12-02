@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { View, Image, Text, StyleSheet } from "react-native";
 import { useThemedStyles } from "../contexts/ThemeContext";
 
@@ -15,9 +15,21 @@ function getInitials(name = "") {
 export default function Avatar({ uri, name, size = 56, style }) {
   const styles = useThemedStyles(createStyles);
   const dimension = { width: size, height: size, borderRadius: size / 2 };
+  // Foto que não carrega (rede, URL apagada): volta para as iniciais.
+  const [falhou, setFalhou] = useState(false);
+  useEffect(() => setFalhou(false), [uri]);
 
-  if (uri) {
-    return <Image source={{ uri }} style={[styles.image, dimension, style]} accessibilityIgnoresInvertColors />;
+  if (uri && !falhou) {
+    return (
+      <Image
+        source={{ uri }}
+        style={[styles.image, dimension, style]}
+        resizeMode="cover"
+        onError={() => setFalhou(true)}
+        accessibilityIgnoresInvertColors
+        testID="avatar-image"
+      />
+    );
   }
 
   return (

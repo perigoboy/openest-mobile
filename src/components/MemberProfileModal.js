@@ -10,6 +10,7 @@ import React, { useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import ProfileStoriesModal from "./ProfileStoriesModal";
+import MatchCelebrationModal from "./MatchCelebrationModal";
 import { useTheme } from "../contexts/ThemeContext";
 import { fetchUserProfile, likeUser, refreshLikesCount, relationAction } from "../services/likes";
 import { navigateToChat } from "../routes/navigationRef";
@@ -50,6 +51,7 @@ function MemberProfile({ userId, name, avatar, community, onClose, onRelationCha
   const [enviando, setEnviando] = useState(false);
   // Retorno visual no próprio rodapé (um toast ficaria atrás do Modal).
   const [aviso, setAviso] = useState(null); // { text, error }
+  const [celebrar, setCelebrar] = useState(false); // "É um Match!" por cima do perfil
 
   const carregar = () =>
     fetchUserProfile(userId).then((perfil) => {
@@ -57,11 +59,16 @@ function MemberProfile({ userId, name, avatar, community, onClose, onRelationCha
       return perfil;
     });
 
+  function abrirChat(perfil, rel = relacao) {
+    setCelebrar(false);
+    onClose?.();
+    navigateToChat(rel?.conversationId, { id: userId, name: perfil?.name || name, avatar: perfil?.avatar || avatar || null });
+  }
+
   async function agir(perfil) {
     const atual = relacao?.relationshipWithMe || "none";
     if (atual === "matched") {
-      onClose?.();
-      navigateToChat(relacao.conversationId, { id: userId, name: perfil?.name || name, avatar: perfil?.avatar || avatar || null });
+      abrirChat(perfil);
       return;
     }
     if (atual === "liked_by_me" || enviando) return;
@@ -76,6 +83,7 @@ function MemberProfile({ userId, name, avatar, community, onClose, onRelationCha
           ? `É um Match com ${quem}! Agora vocês podem conversar no privado.`
           : "Curtida enviada! O usuário será notificado.",
       });
+      if (nova.relationshipWithMe === "matched") setCelebrar(true);
     } catch (err) {
       setAviso({ text: apiErrorText(err), error: true });
     } finally {
@@ -91,6 +99,13 @@ function MemberProfile({ userId, name, avatar, community, onClose, onRelationCha
     const pronto = acao?.key === "sent";
     return (
       <View style={styles.info} testID="member-profile-footer">
+        {/* Dentro do Modal dos Stories: aparece por cima dele (Android e iOS). */}
+        <MatchCelebrationModal
+          visible={celebrar}
+          other={{ name: perfil?.name || name, avatar: perfil?.avatar || avatar }}
+          onOpenChat={relacao?.conversationId != null ? () => abrirChat(perfil) : undefined}
+          onClose={() => setCelebrar(false)}
+        />
         <View style={styles.titleRow}>
           <Text style={styles.title} numberOfLines={1}>{`${perfil?.name || name || "Perfil"}${idade}`}</Text>
           {perfil?.relationship_label ? (
@@ -118,7 +133,8 @@ function MemberProfile({ userId, name, avatar, community, onClose, onRelationCha
             disabled={pronto || enviando}
             style={({ pressed }) => [
               styles.action,
-              { backgroundColor: destaque ? colors.success : pronto ? "rgba(255,255,255,0.18)" : colors.primary },
+              // Verde escuro (successDark): texto branco com 4,7:1 (o success dava 2,7:1).
+              { backgroundColor: destaque ? colors.successDark || colors.success : pronto ? "rgba(255,255,255,0.18)" : colors.primary },
               pressed && styles.pressed,
             ]}
             accessibilityRole="button"
@@ -130,7 +146,7 @@ function MemberProfile({ userId, name, avatar, community, onClose, onRelationCha
             ) : (
               <>
                 <Ionicons name={acao.icon} size={20} color={WHITE} />
-                <Text style={styles.actionText}>{acao.label}</Text>
+                <Text style={styles.actionText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>{acao.label}</Text>
               </>
             )}
           </Pressable>

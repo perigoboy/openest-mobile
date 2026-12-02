@@ -289,7 +289,7 @@ export default function Matches({ navigation }) {
   return (
     <SafeAreaView style={styles.container} edges={["top", "left", "right"]}>
       <View style={[styles.header, styles.headerRow]}>
-        <Text style={styles.title} accessibilityRole="header">Conversas</Text>
+        <Text style={styles.title} accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>Conversas</Text>
         {/* Acesso às Comunidades em destaque, sem mexer no resto da tela. */}
         <Pressable
           testID="open-communities"
@@ -299,7 +299,7 @@ export default function Matches({ navigation }) {
           accessibilityLabel="Abrir Comunidades"
         >
           <Ionicons name="people" size={17} color={colors.accent} />
-          <Text style={styles.communitiesButtonText}>Comunidades</Text>
+          <Text style={styles.communitiesButtonText} numberOfLines={1}>Comunidades</Text>
         </Pressable>
       </View>
 

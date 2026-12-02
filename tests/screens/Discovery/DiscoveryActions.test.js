@@ -1,6 +1,6 @@
 // tests/screens/Discovery/DiscoveryActions.test.js
 // T044 — Testes do fluxo de interação da tela de Discovery:
-// Like -> Modal "It's a Match!", Denúncia e Bloqueio.
+// Like -> Modal "É um Match!", Denúncia e Bloqueio.
 
 import React from "react";
 import { render, screen, act, fireEvent, waitFor } from "@testing-library/react-native";
@@ -38,6 +38,11 @@ jest.mock("../../../src/services/discovery", () => ({
 jest.mock("../../../src/services/interactions", () => ({
   ...jest.requireActual("../../../src/services/interactions"),
   likeProfile: jest.fn(),
+  // A tela usa a versão com a conversa do match; aqui ela segue o likeProfile.
+  likeProfileWithMatch: jest.fn(async (id) => {
+    const match = await require("../../../src/services/interactions").likeProfile(id);
+    return { match, conversationId: match ? 77 : null };
+  }),
   passProfile: jest.fn().mockResolvedValue({}),
 }));
 jest.mock("../../../src/services/moderation", () => ({
@@ -90,7 +95,7 @@ describe("Discovery — Fluxos de Match e Moderação (T044)", () => {
     likeProfile.mockResolvedValue(false); // padrão: sem match
   });
 
-  it("exibe o Modal 'It's a Match!' quando a API retorna match: true", async () => {
+  it("exibe o Modal 'É um Match!' quando a API retorna match: true", async () => {
     likeProfile.mockResolvedValueOnce(true);
     
     render(<Discovery />);
@@ -100,7 +105,7 @@ describe("Discovery — Fluxos de Match e Moderação (T044)", () => {
     
     expect(likeProfile).toHaveBeenCalledWith(99);
     await waitFor(() => {
-      expect(screen.getByText("It's a Match!")).toBeTruthy();
+      expect(screen.getByText("É um Match!")).toBeTruthy();
     });
   });
 
@@ -112,7 +117,7 @@ describe("Discovery — Fluxos de Match e Moderação (T044)", () => {
     
     await pressButton("btn-like-mock");
     
-    expect(screen.queryByText("It's a Match!")).toBeNull();
+    expect(screen.queryByText("É um Match!")).toBeNull();
   });
 
   it("fecha o Modal ao clicar em 'Continuar descobrindo'", async () => {
@@ -122,11 +127,12 @@ describe("Discovery — Fluxos de Match e Moderação (T044)", () => {
     await act(async () => {});
     
     await pressButton("btn-like-mock");
-    await waitFor(() => screen.getByText("It's a Match!"));
+    await waitFor(() => screen.getByText("É um Match!"));
 
-    await pressButton("btn-match-continue");
+    // O botão do modal é um Pressable: o toque vai pelo fireEvent.
+    fireEvent.press(screen.getByTestId("match-later"));
     
-    expect(screen.queryByText("It's a Match!")).toBeNull();
+    expect(screen.queryByText("É um Match!")).toBeNull();
   });
 
   it("envia a denúncia com sucesso e oculta o perfil do deck", async () => {
