@@ -39,6 +39,8 @@ import {
   sendGroupText,
 } from "../../services/communities";
 import { ProfileBadge, corDoRemetente } from "../../components/communities/CommunityBits";
+import MemberProfileModal, { apiErrorText, enviarCurtida } from "../../components/MemberProfileModal";
+import { fetchUserProfile } from "../../services/likes";
 
 const GRUPO_MS = 5 * 60 * 1000;
 const SHEET_CLOSE_DELAY_MS = Platform.OS === "ios" ? 350 : 0;
@@ -82,6 +84,9 @@ function GroupChat({ communityId, groupId, navigation }) {
   const [enviando, setEnviando] = useState(false);
   const [respondendo, setRespondendo] = useState(null);
   const [acoes, setAcoes] = useState(null);
+  // Autor da mensagem: perfil aberto (Stories) e relação comigo por pessoa.
+  const [perfilAutor, setPerfilAutor] = useState(null);
+  const [relacoes, setRelacoes] = useState({}); // { [userId]: { relationshipWithMe, conversationId } }
   const [anexo, setAnexo] = useState(false);
   const [previa, setPrevia] = useState(null);
   const [visor, setVisor] = useState(null);
@@ -225,6 +230,68 @@ function GroupChat({ communityId, groupId, navigation }) {
   const ehAvisos = !!grupo?.is_announcement;
   const autor = (m) => (String(m.sender_id) === meuId ? "Você" : m.sender?.name || "Alguém");
 
+  const guardarRelacao = (userId, relacao) => setRelacoes((r) => ({ ...r, [String(userId)]: relacao }));
+
+  // Toque longo: abre o menu e, se a mensagem é de outra pessoa, descobre a
+  // relação com ela (para o rótulo certo: curtir, curtir de volta ou privado).
+  function abrirAcoes(msg) {
+    setAcoes(msg);
+    const id = msg?.sender_id != null ? String(msg.sender_id) : "";
+    if (!id || id === meuId || msg.type === "system" || relacoes[id]) return;
+    fetchUserProfile(id)
+      .then((p) => guardarRelacao(id, { relationshipWithMe: p?.relationshipWithMe || "none", conversationId: p?.conversationId || null }))
+      .catch(() => {});
+  }
+
+  async function curtirAutor(msg) {
+    const id = String(msg.sender_id);
+    const nome = msg.sender?.name || "A pessoa";
+    try {
+      const nova = await enviarCurtida(id, { community: { id: communityId } });
+      guardarRelacao(id, nova);
+      toast.show(
+        nova.relationshipWithMe === "matched" ? `É um Match com ${nome}! 💜` : `Curtida enviada! ${nome} será notificado(a).`,
+        { type: "success" }
+      );
+    } catch (err) {
+      toast.show(apiErrorText(err), { type: "error" });
+    }
+  }
+
+  function opcoesDoAutor(msg) {
+    const id = msg?.sender_id != null ? String(msg.sender_id) : "";
+    if (!id || id === meuId || msg.type === "system") return [];
+    const nome = msg.sender?.name || "Alguém";
+    const contato = { id, name: nome, avatar: msg.sender?.avatar || null };
+    const rel = relacoes[id];
+    const verPerfil = {
+      key: "profile", testID: "community-action-profile", label: "Ver perfil", description: nome, icon: "person-circle-outline",
+      onPress: () => setTimeout(() => setPerfilAutor(contato), SHEET_CLOSE_DELAY_MS),
+    };
+    let relacao;
+    if (rel?.relationshipWithMe === "matched") {
+      relacao = {
+        key: "private", testID: "community-action-private", label: "Mensagem privada", icon: "chatbubble-ellipses-outline",
+        onPress: () => navigation?.navigate?.("Chat", { conversationId: rel.conversationId, contact: contato }),
+      };
+    } else if (rel?.relationshipWithMe === "liked_by_me") {
+      relacao = {
+        key: "liked", testID: "community-action-liked", label: "Curtida enviada", description: `Aguardando ${nome} curtir de volta`, icon: "checkmark-circle-outline",
+        onPress: () => toast.show(`Você já curtiu ${nome}.`, { type: "info" }),
+      };
+    } else {
+      const deVolta = rel?.relationshipWithMe === "liked_me";
+      relacao = {
+        key: "like", testID: "community-action-like",
+        label: deVolta ? "Curtir de volta (Dar Match)" : "Curtir / Dar Match",
+        description: deVolta ? `${nome} curtiu você` : undefined,
+        icon: deVolta ? "heart" : "heart-outline",
+        onPress: () => curtirAutor(msg),
+      };
+    }
+    return [verPerfil, relacao];
+  }
+
   const opcoes = acoes ? [
     { key: "reply", testID: "community-action-reply", label: "Responder", icon: "arrow-undo-outline", onPress: () => setRespondendo(acoes) },
     ...(acoes.type === "text" ? [{
@@ -234,6 +301,7 @@ function GroupChat({ communityId, groupId, navigation }) {
         toast.show("Mensagem copiada", { type: "success" });
       },
     }] : []),
+    ...opcoesDoAutor(acoes),
   ] : [];
 
   function renderItem({ item: msg, index }) {
@@ -266,7 +334,7 @@ function GroupChat({ communityId, groupId, navigation }) {
         <View style={[styles.msgRow, minha ? styles.mine : styles.theirs, agrupada && styles.grouped]}>
           <Pressable
             testID={`community-message-${msg.id}`}
-            onLongPress={() => setAcoes(msg)}
+            onLongPress={() => abrirAcoes(msg)}
             delayLongPress={300}
             style={[styles.bubble, minha ? styles.bubbleSent : styles.bubbleReceived]}
             accessibilityHint="Toque e segure para responder"
@@ -433,6 +501,15 @@ function GroupChat({ communityId, groupId, navigation }) {
       />
       <ImagePreviewModal visible={!!previa} asset={previa} onClose={() => setPrevia(null)} onSend={enviarFoto} />
       <ViewOnceViewer visible={!!visor} url={visor?.url} caption={visor?.caption} onClose={() => setVisor(null)} />
+      <MemberProfileModal
+        visible={!!perfilAutor}
+        userId={perfilAutor?.id}
+        name={perfilAutor?.name}
+        avatar={perfilAutor?.avatar}
+        community={{ id: communityId }}
+        onClose={() => setPerfilAutor(null)}
+        onRelationChange={guardarRelacao}
+      />
     </SafeAreaView>
   );
 }

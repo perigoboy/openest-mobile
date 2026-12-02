@@ -1,0 +1,286 @@
+// Interações sociais (mobile): perfil de membro com Stories + Curtir / Dar
+// Match, participantes clicáveis, menu da mensagem do grupo (Ver perfil /
+// Curtir), "Quem curtiu você" e quem confirmou presença nos eventos.
+import React from "react";
+import { Alert } from "react-native";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
+import { ToastProvider } from "../../src/components";
+import MemberProfileModal from "../../src/components/MemberProfileModal";
+import { MembersSheet } from "../../src/components/communities/CommunitySheets";
+import { LikesBanner, LikesIndicator } from "../../src/components/LikesShortcut";
+import CommunityChat from "../../src/screens/Communities/CommunityChat";
+import CommunityEvents from "../../src/screens/Communities/CommunityEvents";
+import Likes from "../../src/screens/Likes";
+import { fetchReceivedLikes, fetchUserProfile, likeUser, passUser, setLikesCount } from "../../src/services/likes";
+import { fetchCommunity, fetchCommunityEvents, fetchGroupMessages, fetchMembers } from "../../src/services/communities";
+import { navigateToChat } from "../../src/routes/navigationRef";
+
+jest.mock("@expo/vector-icons", () => {
+  const React = require("react");
+  const { Text } = require("react-native");
+  return { Ionicons: (p) => React.createElement(Text, p, p.name) };
+});
+jest.mock("expo-linear-gradient", () => {
+  const { View } = require("react-native");
+  return { LinearGradient: View };
+});
+jest.mock("expo-clipboard", () => ({ setStringAsync: jest.fn().mockResolvedValue(true) }));
+jest.mock("../../src/contexts/AuthContext", () => ({ useAuth: () => ({ user: { id: "me" } }) }));
+jest.mock("../../src/routes/navigationRef", () => ({
+  navigateToChat: jest.fn(() => true),
+  navigateToLikes: jest.fn(() => true),
+  navigateToCommunity: jest.fn(() => true),
+}));
+
+const mockSocket = {
+  connected: true,
+  on: jest.fn(),
+  off: jest.fn(),
+  emit: jest.fn((ev, _arg, ack) => {
+    if (ev === "join_community_group" && typeof ack === "function") ack({ ok: true, can_send: true });
+  }),
+};
+jest.mock("../../src/services/socket", () => ({ getSocket: () => mockSocket, SOCKET_ACK_TIMEOUT_MS: 8000 }));
+
+jest.mock("../../src/services/likes", () => {
+  const real = jest.requireActual("../../src/services/likes");
+  return {
+    ...real,
+    likeUser: jest.fn(),
+    passUser: jest.fn().mockResolvedValue({ matched: false, status: "passed" }),
+    fetchUserProfile: jest.fn(),
+    fetchReceivedLikes: jest.fn(),
+    refreshLikesCount: jest.fn().mockResolvedValue(0),
+  };
+});
+
+jest.mock("../../src/services/communities", () => {
+  const real = jest.requireActual("../../src/services/communities");
+  return {
+    ...real,
+    fetchCommunity: jest.fn(),
+    fetchCommunityEvents: jest.fn(),
+    rsvpCommunityEvent: jest.fn(),
+    fetchMembers: jest.fn(),
+    fetchRequests: jest.fn().mockResolvedValue([]),
+    fetchGroupMessages: jest.fn(),
+    markGroupRead: jest.fn().mockResolvedValue({ ok: true }),
+  };
+});
+
+const PERFIL_BIA = {
+  id: "bia", name: "Bia Lima", age: 29, bio: "Amo praia", relationship_label: "Individual",
+  photos: ["https://res.cloudinary.com/x/bia1.jpg", "https://res.cloudinary.com/x/bia2.jpg"], avatar: "https://res.cloudinary.com/x/bia1.jpg",
+  commonCommunities: [{ id: 5, name: "teste2" }], relationshipWithMe: "none", conversationId: null,
+};
+const comToast = (ui) => render(<ToastProvider>{ui}</ToastProvider>);
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  setLikesCount(0);
+});
+
+describe("Perfil do membro (Stories + Curtir / Dar Match)", () => {
+  it("mostra fotos em Stories, nome, idade, formato, comunidade em comum e bio", async () => {
+    fetchUserProfile.mockResolvedValue(PERFIL_BIA);
+    comToast(<MemberProfileModal visible userId="bia" name="Bia Lima" community={{ id: 5, name: "teste2" }} onClose={jest.fn()} />);
+    const rodape = await screen.findByTestId("member-profile-footer");
+    expect(fetchUserProfile).toHaveBeenCalledWith("bia");
+    expect(screen.getAllByTestId("stories-bar")).toHaveLength(2);
+    expect(within(rodape).getByText("Bia Lima, 29")).toBeTruthy();
+    expect(within(rodape).getByText("Individual")).toBeTruthy();
+    expect(within(rodape).getByText("Comunidade em comum: teste2")).toBeTruthy();
+    expect(within(rodape).getByText("Amo praia")).toBeTruthy();
+  });
+
+  it("'none': Curtir / Dar Match envia a curtida da comunidade e vira 'Curtida enviada'", async () => {
+    fetchUserProfile.mockResolvedValue(PERFIL_BIA);
+    likeUser.mockResolvedValue({ matched: false, status: "liked_by_me" });
+    comToast(<MemberProfileModal visible userId="bia" name="Bia Lima" community={{ id: 5, name: "teste2" }} onClose={jest.fn()} />);
+    fireEvent.press(await screen.findByTestId("member-profile-action-like"));
+    await waitFor(() => expect(screen.getByTestId("member-profile-action-sent")).toBeTruthy());
+    expect(likeUser).toHaveBeenCalledWith("bia", { source: "community", communityId: 5 });
+    expect(screen.getByTestId("member-profile-feedback")).toHaveTextContent("Curtida enviada! O usuário será notificado.");
+    expect(screen.getByTestId("member-profile-action-sent").props.accessibilityState.disabled).toBe(true);
+  });
+
+  it("'liked_me': Curtir de volta vira Match na hora e libera 'Abrir chat privado'", async () => {
+    fetchUserProfile.mockResolvedValue({ ...PERFIL_BIA, relationshipWithMe: "liked_me" });
+    likeUser.mockResolvedValue({ matched: true, status: "matched", conversationId: 77 });
+    const onClose = jest.fn();
+    comToast(<MemberProfileModal visible userId="bia" name="Bia Lima" onClose={onClose} />);
+    const botao = await screen.findByTestId("member-profile-action-like_back");
+    expect(botao).toHaveTextContent(/Curtir de volta \(Dar Match\)/);
+    fireEvent.press(botao);
+    fireEvent.press(await screen.findByTestId("member-profile-action-chat"));
+    expect(onClose).toHaveBeenCalled();
+    expect(navigateToChat).toHaveBeenCalledWith(77, { id: "bia", name: "Bia Lima", avatar: "https://res.cloudinary.com/x/bia1.jpg" });
+  });
+});
+
+describe("Participantes da comunidade", () => {
+  it("tocar num participante abre o perfil; eu mesmo não sou clicável", async () => {
+    fetchMembers.mockResolvedValue([
+      { id: "me", name: "Teste Tres", role: "admin", relationship_label: "Individual" },
+      { id: "bia", name: "Bia Lima", role: "member" },
+    ]);
+    fetchUserProfile.mockResolvedValue(PERFIL_BIA);
+    comToast(<MembersSheet visible community={{ id: 5, name: "teste2", is_admin: true }} onClose={jest.fn()} />);
+    expect(await screen.findByText("Teste Tres (você)")).toBeTruthy();
+    expect(screen.getByTestId("member-me").props.accessibilityState?.disabled).toBe(true);
+
+    fireEvent.press(screen.getByTestId("member-bia"));
+    expect(await screen.findByTestId("member-profile-footer")).toBeTruthy();
+    expect(fetchUserProfile).toHaveBeenCalledWith("bia");
+  });
+});
+
+describe("Chat de grupo — menu da mensagem", () => {
+  const MENSAGENS = {
+    group: { id: 11, community_id: 5, name: "Geral", is_announcement: false },
+    can_send: true,
+    pagination: { hasNext: false },
+    messages: [
+      { id: 2, group_id: 11, type: "text", content: "Oi Regis", sender_id: "bia", sender: { name: "Bia Lima", relationship_label: "Individual" }, created_at: new Date().toISOString() },
+      { id: 1, group_id: 11, type: "text", content: "Minha", sender_id: "me", sender: { name: "Eu" }, created_at: new Date().toISOString() },
+    ],
+  };
+  const abrirChat = async () => {
+    fetchGroupMessages.mockResolvedValue(MENSAGENS);
+    const navigation = { navigate: jest.fn(), addListener: jest.fn(() => jest.fn()), isFocused: () => true };
+    comToast(<CommunityChat navigation={navigation} route={{ params: { communityId: 5, groupId: 11 } }} />);
+    await screen.findByText("Oi Regis");
+    return navigation;
+  };
+
+  it("mensagem de outra pessoa: Responder, Copiar, Ver perfil e Curtir / Dar Match", async () => {
+    fetchUserProfile.mockResolvedValue(PERFIL_BIA);
+    likeUser.mockResolvedValue({ matched: false });
+    await abrirChat();
+    fireEvent(screen.getByText("Oi Regis"), "longPress");
+    await waitFor(() => expect(fetchUserProfile).toHaveBeenCalledWith("bia"));
+    expect(screen.getByTestId("community-action-reply")).toBeTruthy();
+    expect(screen.getByTestId("community-action-copy")).toBeTruthy();
+    expect(screen.getByTestId("community-action-profile")).toBeTruthy();
+    expect(screen.getByTestId("community-action-like")).toHaveTextContent(/Curtir \/ Dar Match/);
+
+    await act(async () => { fireEvent.press(screen.getByTestId("community-action-like")); });
+    expect(likeUser).toHaveBeenCalledWith("bia", { source: "community", communityId: 5 });
+    expect(await screen.findByText("Curtida enviada! Bia Lima será notificado(a).")).toBeTruthy();
+  });
+
+  it("Ver perfil abre o perfil (Stories) do autor", async () => {
+    fetchUserProfile.mockResolvedValue(PERFIL_BIA);
+    await abrirChat();
+    fireEvent(screen.getByText("Oi Regis"), "longPress");
+    fireEvent.press(await screen.findByTestId("community-action-profile"));
+    expect(await screen.findByTestId("member-profile-footer")).toBeTruthy();
+  });
+
+  it("com Match: vira 'Mensagem privada'; quem me curtiu: 'Curtir de volta'", async () => {
+    fetchUserProfile.mockResolvedValueOnce({ ...PERFIL_BIA, relationshipWithMe: "matched", conversationId: 9 });
+    const nav = await abrirChat();
+    fireEvent(screen.getByText("Oi Regis"), "longPress");
+    fireEvent.press(await screen.findByTestId("community-action-private"));
+    expect(nav.navigate).toHaveBeenCalledWith("Chat", { conversationId: 9, contact: { id: "bia", name: "Bia Lima", avatar: null } });
+  });
+
+  it("minha própria mensagem não tem Ver perfil nem Curtir", async () => {
+    await abrirChat();
+    fireEvent(screen.getByText("Minha"), "longPress");
+    expect(screen.getByTestId("community-action-reply")).toBeTruthy();
+    expect(screen.queryByTestId("community-action-profile")).toBeNull();
+    expect(screen.queryByTestId("community-action-like")).toBeNull();
+    expect(fetchUserProfile).not.toHaveBeenCalled();
+  });
+});
+
+describe("Eventos da comunidade — quem vai", () => {
+  it("mostra avatares e nomes; a lista 'Quem vai' abre o perfil da pessoa", async () => {
+    fetchCommunity.mockResolvedValue({ id: 5, name: "teste2", is_admin: true });
+    fetchCommunityEvents.mockResolvedValue({
+      upcoming: [{
+        id: 90, title: "eu e regis", event_date: new Date(Date.now() + 86400000).toISOString(), going: false, going_count: 2,
+        confirmedCount: 2, confirmedUsers: [{ id: "tres", name: "Teste Tres" }, { id: "regis", name: "Regis Lindão", relationship_label: "Casal" }],
+      }],
+      past: [],
+    });
+    fetchUserProfile.mockResolvedValue({ ...PERFIL_BIA, id: "regis", name: "Regis Lindão" });
+    const navigation = { navigate: jest.fn(), addListener: jest.fn(() => jest.fn()) };
+    comToast(<CommunityEvents navigation={navigation} route={{ params: { communityId: 5 } }} />);
+
+    const linha = await screen.findByTestId("event-going-90");
+    expect(linha).toHaveTextContent(/Vão: Teste Tres e Regis Lindão/);
+    expect(screen.getByTestId("event-count-90")).toHaveTextContent("2 confirmados");
+
+    fireEvent.press(linha);
+    const folha = await screen.findByTestId("who-is-going-sheet");
+    expect(within(folha).getByText("Regis Lindão")).toBeTruthy();
+    expect(within(folha).getByText("Casal")).toBeTruthy();
+    fireEvent.press(screen.getByTestId("going-regis"));
+    expect(await screen.findByTestId("member-profile-footer")).toBeTruthy();
+    expect(fetchUserProfile).toHaveBeenCalledWith("regis");
+  });
+});
+
+describe("Quem curtiu você", () => {
+  const LIKES = [
+    { id: "bia", name: "Bia Lima", age: 29, avatar: null, photos: ["a", "b"], relationship_label: "Individual", source: "community", communityId: 5, communityName: "teste2" },
+    { id: "caio", name: "Caio", age: 31, avatar: null, photos: [], source: "discovery", communityName: null },
+  ];
+  const abrir = async () => {
+    fetchReceivedLikes.mockResolvedValue({ count: 2, likes: LIKES });
+    const navigation = { navigate: jest.fn(), addListener: jest.fn(() => jest.fn()) };
+    comToast(<Likes navigation={navigation} route={{ params: { from: "Matches" } }} />);
+    await screen.findByText("Bia Lima, 29");
+    return navigation;
+  };
+
+  it("lista quem curtiu, com selo da comunidade de origem", async () => {
+    await abrir();
+    expect(screen.getByText("2 curtidas esperando resposta")).toBeTruthy();
+    expect(screen.getByTestId("like-community-bia")).toHaveTextContent(/Curtiu em teste2/);
+    expect(screen.queryByTestId("like-community-caio")).toBeNull();
+  });
+
+  it("Passar (X) tira da lista; Dar Match (♥) avisa do Match e abre o chat", async () => {
+    const nav = await abrir();
+    await act(async () => { fireEvent.press(screen.getByTestId("like-pass-caio")); });
+    expect(passUser).toHaveBeenCalledWith("caio", {});
+    expect(screen.queryByText("Caio, 31")).toBeNull();
+
+    likeUser.mockResolvedValue({ matched: true, conversationId: 40 });
+    const alerta = jest.spyOn(Alert, "alert");
+    await act(async () => { fireEvent.press(screen.getByTestId("like-match-bia")); });
+    expect(likeUser).toHaveBeenCalledWith("bia", { source: "community", communityId: 5 });
+    const [titulo, , botoes] = alerta.mock.calls.at(-1);
+    expect(titulo).toBe("É um Match! 💜");
+    botoes.find((b) => b.text === "Abrir chat").onPress();
+    expect(nav.navigate).toHaveBeenCalledWith("Chat", { conversationId: 40, contact: { id: "bia", name: "Bia Lima", avatar: null } });
+    expect(screen.getByTestId("likes-empty")).toBeTruthy();
+  });
+
+  it("Ver fotos abre os Stories da pessoa", async () => {
+    fetchUserProfile.mockResolvedValue({ ...PERFIL_BIA, relationshipWithMe: "liked_me" });
+    await abrir();
+    fireEvent.press(screen.getByTestId("like-photos-bia"));
+    expect(await screen.findByTestId("member-profile-action-like_back")).toBeTruthy();
+  });
+
+  it("atalhos: banner em Conversas e indicador em Comunidades com o contador ao vivo", async () => {
+    const abrirLista = jest.fn();
+    render(
+      <>
+        <LikesBanner onPress={abrirLista} />
+        <LikesIndicator onPress={abrirLista} />
+      </>
+    );
+    expect(screen.queryByTestId("likes-count")).toBeNull();
+    act(() => setLikesCount(3));
+    expect(screen.getByTestId("likes-count")).toHaveTextContent("3");
+    expect(screen.getByTestId("likes-indicator-count")).toHaveTextContent("3");
+    expect(screen.getByText("3 pessoas curtiram seu perfil · dê Match de volta")).toBeTruthy();
+    fireEvent.press(screen.getByTestId("open-likes"));
+    expect(abrirLista).toHaveBeenCalled();
+  });
+});

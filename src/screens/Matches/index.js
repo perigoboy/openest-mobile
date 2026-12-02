@@ -25,6 +25,7 @@ import { useTheme, useThemedStyles } from "../../contexts/ThemeContext";
 import { radius, spacing, typography } from "../../styles/theme";
 import { isImageContent, parseInviteMessage, parseLocationMessage } from "../../utils/chatMessages";
 import { tapLight } from "../../utils/haptics";
+import { LikesBanner } from "../../components/LikesShortcut";
 
 // ── Formatação (exportada para testes) ──────────────────────────────────
 // Hoje → "14:32" · Ontem → "Ontem" · Esta semana → "seg." · Antes → "12/11/26".
@@ -301,6 +302,9 @@ export default function Matches({ navigation }) {
           <Text style={styles.communitiesButtonText}>Comunidades</Text>
         </Pressable>
       </View>
+
+      {/* Quem curtiu você: contador em tempo real; toque abre a lista. */}
+      <LikesBanner onPress={() => navigation?.navigate?.("Likes", { from: "Matches" })} />
 
       <View style={styles.searchWrap}>
         <View style={styles.search}>

@@ -20,6 +20,8 @@ export const SOCKET_EVENTS = {
   INVITE_UPDATED: "invite_updated",
   NOTIFICATION: "notification",
   NEW_MATCH: "new_match",
+  // Curtida recebida (sem match ainda) → "Quem curtiu você"
+  NEW_LIKE_RECEIVED: "new_like_received",
   // T046 — indicador de "digitando…" (mesmos eventos do web)
   TYPING_START: "typing_start",
   TYPING_STOP: "typing_stop",

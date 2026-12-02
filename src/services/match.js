@@ -79,7 +79,26 @@ export function normalizeEncontro(ev = {}) {
     googleUrl: agendado
       ? googleCalendarUrl({ titulo: ev.titulo, scheduledAt: ev.data_encontro, local: ev.local, nota: ev.nota })
       : null,
+    // Quem confirmou presença (comunidade) e os dois lados do 1:1.
+    confirmedUsers: Array.isArray(ev.confirmedUsers) ? ev.confirmedUsers.map(pessoa) : [],
+    confirmedCount: ev.confirmedCount ?? (Array.isArray(ev.confirmedUsers) ? ev.confirmedUsers.length : 0),
+    participants: Array.isArray(ev.participants) ? ev.participants.map(pessoa) : [],
+    confirmation: ev.confirmation || null, // 'confirmed' | 'waiting_them' | 'waiting_me' | 'none'
   };
+}
+
+const pessoa = (p) => ({ ...p, avatar: resolveMediaUrl(p?.avatar) || null });
+
+// Frase do 1:1: quem já confirmou e quem falta responder.
+export function frase1a1(item) {
+  const outro = item?.participants?.find((p) => !p.is_me)?.name || item?.name || "a outra pessoa";
+  switch (item?.confirmation) {
+    case "confirmed": return `Confirmado por você e ${outro}`;
+    case "waiting_them": return `Aguardando resposta de ${outro}`;
+    case "waiting_me": return `${outro} confirmou · falta sua resposta`;
+    case "none": return "Ninguém confirmou ainda · combinem pelo chat";
+    default: return null;
+  }
 }
 
 // Deduplica por par de usuários: cada contato aparece UMA vez. Um encontro

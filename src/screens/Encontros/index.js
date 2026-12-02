@@ -16,7 +16,8 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { Avatar } from "../../components";
-import { cancelEncontro, fetchMatches } from "../../services/match";
+import { cancelEncontro, fetchMatches, frase1a1 } from "../../services/match";
+import { AvatarStack, ConfirmedPreview, WhoIsGoingSheet } from "../../components/ConfirmedUsers";
 import { onSocketEvent } from "../../services/socket";
 import { useTheme, useThemedStyles } from "../../contexts/ThemeContext";
 import { radius, spacing, typography } from "../../styles/theme";
@@ -55,7 +56,33 @@ function Detail({ icon, text }) {
   );
 }
 
-function EventCard({ item, onOpenChat, onGoogle, onDesistir }) {
+// 1:1: os dois avatares e a frase de quem confirmou (toque abre a lista).
+function Confirmacao1a1({ item, onPress }) {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
+  const texto = frase1a1(item);
+  if (!texto || !item.participants?.length) return null;
+  const tudoCerto = item.confirmation === "confirmed";
+  return (
+    <Pressable
+      testID={`encontro-confirmacao-${item.id}`}
+      onPress={onPress}
+      style={({ pressed }) => [styles.confirmRow, pressed && { opacity: 0.7 }]}
+      accessibilityRole="button"
+      accessibilityLabel={`${texto}. Toque para ver os participantes`}
+    >
+      <AvatarStack users={item.participants} max={2} size={24} />
+      <Ionicons
+        name={tudoCerto ? "checkmark-done" : "hourglass-outline"}
+        size={14}
+        color={tudoCerto ? colors.successText : colors.textTertiary}
+      />
+      <Text style={[styles.confirmText, tudoCerto && { color: colors.successText }]} numberOfLines={1}>{texto}</Text>
+    </Pressable>
+  );
+}
+
+function EventCard({ item, onOpenChat, onGoogle, onDesistir, onVerConfirmados }) {
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
   // Evento de comunidade: card com acento roxo, o botão leva ao grupo e
@@ -78,6 +105,12 @@ function EventCard({ item, onOpenChat, onGoogle, onDesistir }) {
         <Detail icon="time-outline" text={item.dateTime || (item.status === "A combinar" ? "A combinar" : null)} />
         <Detail icon="location-outline" text={item.local} />
       </View>
+
+      {comunidade ? (
+        <ConfirmedPreview users={item.confirmedUsers || []} onPress={() => onVerConfirmados(item)} testID={`encontro-going-${item.id}`} />
+      ) : (
+        <Confirmacao1a1 item={item} onPress={() => onVerConfirmados(item)} />
+      )}
 
       <View style={styles.actions}>
         <Pressable
@@ -124,6 +157,7 @@ export default function Encontros({ navigation }) {
   const [matches, setMatches] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [quemVai, setQuemVai] = useState(null); // card com a lista "Quem vai" aberta
 
   const loadMatches = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
@@ -218,7 +252,7 @@ export default function Encontros({ navigation }) {
           data={matches}
           keyExtractor={(item) => String(item.id)}
           renderItem={({ item }) => (
-            <EventCard item={item} onOpenChat={openChat} onGoogle={openGoogle} onDesistir={handleDesistir} />
+            <EventCard item={item} onOpenChat={openChat} onGoogle={openGoogle} onDesistir={handleDesistir} onVerConfirmados={setQuemVai} />
           )}
           contentContainerStyle={[styles.listContent, matches.length === 0 && styles.emptyListContent]}
           showsVerticalScrollIndicator={false}
@@ -244,6 +278,14 @@ export default function Encontros({ navigation }) {
           }
         />
       )}
+      <WhoIsGoingSheet
+        visible={!!quemVai}
+        title={quemVai?.tipo === "comunidade" ? "Quem vai" : "Participantes"}
+        users={quemVai ? (quemVai.tipo === "comunidade" ? quemVai.confirmedUsers : quemVai.participants) || [] : []}
+        subtitle={quemVai ? (quemVai.tipo === "comunidade" ? `${quemVai.titulo || quemVai.name} · ${(quemVai.confirmedUsers || []).length} confirmado${(quemVai.confirmedUsers || []).length === 1 ? "" : "s"}` : frase1a1(quemVai)) : undefined}
+        community={quemVai?.communityId != null ? { id: quemVai.communityId, name: quemVai.name } : undefined}
+        onClose={() => setQuemVai(null)}
+      />
     </SafeAreaView>
   );
 }
@@ -314,6 +356,8 @@ const createStyles = (colors) =>
 
     // Botões nunca encolhem nem quebram o texto ("Abr / ir"): se não couberem
     // lado a lado (tela estreita), descem para a linha de baixo.
+    confirmRow: { flexDirection: "row", alignItems: "center", columnGap: 8, paddingVertical: 4 },
+    confirmText: { ...typography.caption, color: colors.textSecondary, flex: 1 },
     actions: {
       flexDirection: "row",
       flexWrap: "wrap",

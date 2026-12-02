@@ -21,6 +21,7 @@ import {
 } from "../services/notifications";
 import { showInAppNotification } from "../services/inAppNotifications";
 import { getActiveConversation, isConversationActive } from "../services/activeConversation";
+import { refreshLikesCount, setLikesCount } from "../services/likes";
 
 const RealtimeContext = createContext({ connected: false });
 
@@ -55,6 +56,24 @@ export async function handleCommunityAdded(payload = {}) {
     avatar: null,
     conversationId: null,
     communityId: payload.community_id,
+  });
+}
+
+// Curtida recebida (sem match ainda): atualiza o contador na hora e mostra
+// um aviso discreto no topo ("Bia curtiu seu perfil!"); o toque abre
+// "Quem curtiu você". Sempre in-app: não existe push para curtida.
+export async function handleLikeReceived(payload = {}) {
+  if (payload?.count != null) setLikesCount(payload.count);
+  else refreshLikesCount();
+  const nome = payload?.fromUser?.name || "Alguém";
+  if (!(await areNotificationsEnabled())) return false;
+  return showInAppNotification({
+    type: "like",
+    name: `${nome} curtiu seu perfil!`,
+    message: payload?.communityName ? `Pela comunidade ${payload.communityName} · toque para ver` : "Toque para ver e dar Match de volta",
+    avatar: payload?.fromUser?.avatar || null,
+    conversationId: null,
+    userId: payload?.fromUser?.id ?? null,
   });
 }
 
@@ -104,8 +123,10 @@ export function RealtimeProvider({ children }) {
     };
     const onNotification = (payload) =>
       handleRealtimeEvent(SOCKET_EVENTS.NOTIFICATION, payload, { pushRegistered: pushRegistered.current });
-    const onNewMatch = (payload) =>
-      handleRealtimeEvent(SOCKET_EVENTS.NEW_MATCH, payload, { pushRegistered: pushRegistered.current });
+    const onNewMatch = (payload) => {
+      refreshLikesCount(); // a curtida virou match: sai de "Quem curtiu você"
+      return handleRealtimeEvent(SOCKET_EVENTS.NEW_MATCH, payload, { pushRegistered: pushRegistered.current });
+    };
 
     // ACK GLOBAL DE ENTREGA: vale em QUALQUER tela do app. Assim que o socket
     // recebe a mensagem, confirma ao servidor — é o que acende o 2º check
@@ -127,6 +148,7 @@ export function RealtimeProvider({ children }) {
     socket.on(SOCKET_EVENTS.NEW_MATCH, onNewMatch);
     socket.on(SOCKET_EVENTS.NEW_MESSAGE, onNewMessage);
     socket.on("community_added", handleCommunityAdded);
+    socket.on(SOCKET_EVENTS.NEW_LIKE_RECEIVED, handleLikeReceived);
     setConnected(socket.connected);
 
     // Voltar do segundo plano: o socket pode ter caído em background. Religa
@@ -149,6 +171,7 @@ export function RealtimeProvider({ children }) {
       socket.off(SOCKET_EVENTS.NEW_MATCH, onNewMatch);
       socket.off(SOCKET_EVENTS.NEW_MESSAGE, onNewMessage);
       socket.off("community_added", handleCommunityAdded);
+      socket.off(SOCKET_EVENTS.NEW_LIKE_RECEIVED, handleLikeReceived);
       appStateSub?.remove?.();
     };
   }, [signed]);

@@ -3,14 +3,14 @@ import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import InAppNotificationBanner, { AUTO_DISMISS_MS } from "../../src/components/InAppNotificationBanner";
 import { __resetInAppForTests, showInAppNotification } from "../../src/services/inAppNotifications";
-import { navigateToChat } from "../../src/routes/navigationRef";
+import { navigateToChat, navigateToLikes } from "../../src/routes/navigationRef";
 
 jest.mock("@expo/vector-icons", () => {
   const React = require("react");
   const { Text } = require("react-native");
   return { Ionicons: (props) => React.createElement(Text, props, props.name) };
 });
-jest.mock("../../src/routes/navigationRef", () => ({ navigateToChat: jest.fn() }));
+jest.mock("../../src/routes/navigationRef", () => ({ navigateToChat: jest.fn(), navigateToLikes: jest.fn() }));
 
 beforeEach(() => {
   __resetInAppForTests();
@@ -81,5 +81,14 @@ describe("InAppNotificationBanner", () => {
     emit({ type: "match", name: "Bruno", message: "Vocês deram match! Diga oi 💜", avatar: null, conversationId: 9, userId: "u-b" });
     fireEvent.press(screen.getByTestId("in-app-notification"));
     expect(navigateToChat).toHaveBeenCalledWith(9, { id: "u-b", name: "Bruno", avatar: null });
+  });
+
+  it("curtida recebida: toque abre 'Quem curtiu você' (não um chat)", () => {
+    render(<InAppNotificationBanner />);
+    emit({ type: "like", name: "Bia curtiu seu perfil!", message: "Toque para ver e dar Match de volta", avatar: null, conversationId: null, userId: "u-bia" });
+    expect(screen.getByText("Bia curtiu seu perfil!")).toBeTruthy();
+    fireEvent.press(screen.getByTestId("in-app-notification"));
+    expect(navigateToLikes).toHaveBeenCalled();
+    expect(navigateToChat).not.toHaveBeenCalled();
   });
 });

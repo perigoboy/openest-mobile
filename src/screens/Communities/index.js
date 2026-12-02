@@ -14,6 +14,7 @@ import {
   CategoryChip, CommunityAvatar, PrivacyChip, horaCurta, participantes, previaDaUltima,
 } from "../../components/communities/CommunityBits";
 import CreateCommunityModal from "../../components/communities/CreateCommunityModal";
+import { LikesIndicator } from "../../components/LikesShortcut";
 
 const normalizar = (t = "") => String(t).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
 
@@ -102,6 +103,8 @@ export default function Communities({ navigation, route }) {
           <Ionicons name="chevron-back" size={26} color={colors.textPrimary} />
         </Pressable>
         <Text style={styles.title} accessibilityRole="header">Comunidades</Text>
+        {/* Indicador discreto: quantas pessoas curtiram você (abre a lista). */}
+        <LikesIndicator onPress={() => navigation?.navigate?.("Likes", { from: "Communities" })} />
         <Pressable
           testID="new-community"
           onPress={() => setCriando(true)}
